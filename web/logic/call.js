@@ -302,6 +302,11 @@ export function talkCue(voiceOn) {
   buzz(voiceOn);
   if (rt.audioCtx && voiceOn) beep('triangle', 330, 210, 0.22, 0.13);
 }
+// Reading her line out during a call (logic/speech.js, which fills these in): muted the way the Mute
+// button mutes, and told when he presses Mute or the space bar himself, so his press wins.
+export const callHooks = { byHand: null, hearLine: null };
+export function setCallMuted(app, m) { setMuted(app, m); }
+const byHand = () => { if (callHooks.byHand) callHooks.byHand(); };
 function talkSound(app) {
   if (!rt.audioCtx || !app.state.voiceOn) return;
   beep('triangle', 330, 210, 0.22, 0.13);
@@ -586,6 +591,7 @@ async function connect(app) {
 // held, the mic is open and the turn stays his until he lets go.
 function pressStart(app, id) {
   if (app.state.cs !== 'live' || rt.pressId !== null) return;
+  byHand(); // a line being read stops first
   rt.pressId = id; rt.wasMuted = app.state.muted; rt.holding = false; rt.tapUsed = id !== 'space';
   startAudio();
   micOpen(true);
@@ -821,11 +827,13 @@ function realVals(st, ctx, D) {
   const tint = (a) => (a && a.tint) || '#ffffff';
   const byName = (n) => ORDER.map((k) => AG[k]).find((a) => a.name === n);
   // What was said on the call
-  const tLines = st.cLines.map((l) => {
+  const tLines = st.cLines.map((l, i) => {
     if (l.who === 'divider') return { who: '', t: l.text, nc: '#94a3b8', fc: '#94a3b8', fs: '13px', fw: '600', deco: 'none' };
     if (l.who === 'me') return { who: 'You', t: rich(l.text, { marks: false }), nc: '#15803d', fc: l.cancelled ? '#94a3b8' : '#0f172a', fs: '16px', fw: '500', deco: l.cancelled ? 'line-through' : 'none' };
     const her = byName(l.agent) || ca;
-    return { who: her.name, t: rich(l.text, { marks: l.who !== 'filler' }), nc: her.accent, fc: l.who === 'filler' ? '#64748b' : '#0f172a', fs: l.who === 'filler' ? '14px' : '16px', fw: '400', deco: 'none' };
+    // her line read out again with a tap (speech.js mutes him while it reads); his never
+    const hear = callHooks.hearLine ? callHooks.hearLine(app, st, 'call:' + st.cStarted + ':' + i, l.text, ORDER.find((x) => AG[x] === her) || st.callAgent, her.accent) : {};
+    return Object.assign({ who: her.name, t: rich(l.text, { marks: l.who !== 'filler' }), nc: her.accent, fc: l.who === 'filler' ? '#64748b' : '#0f172a', fs: l.who === 'filler' ? '14px' : '16px', fw: '400', deco: 'none' }, hear);
   });
   // The lines that came in while what was said wasn't in view: a count on its button and the mini bar.
   const mac = ctx.device === 'mac';
@@ -884,7 +892,7 @@ function realVals(st, ctx, D) {
       // The circle: a tap lets her voice through when the browser held it back; else nothing.
       cyclePhase: () => { startAudio(); if (rt.audio && st.cUntapped) rt.audio.play().then(() => app.setState({ cUntapped: false })).catch(() => {}); },
       // A pointer press is handled by its hold (pressStart, letGo); a keyboard press toggles here.
-      toggleMute: () => { if (rt.tapUsed) { rt.tapUsed = false; return; } if (st.cs === 'live') setMuted(app, !st.muted); },
+      toggleMute: () => { if (rt.tapUsed) { rt.tapUsed = false; return; } if (st.cs === 'live') { byHand(); setMuted(app, !app.state.muted); } },
       muteLabel: st.cHold ? 'Talking…' : st.cTrans ? 'Transcribing…' : (muteOn ? 'Muted: she can’t hear you' : 'Mute'),
       muteBg: st.cHold ? '#dcfce7' : st.cTrans ? '#fef9c3' : (muteOn ? '#fef3c7' : '#ffffff'),
       muteFg: st.cHold ? '#14532d' : (muteOn || st.cTrans ? '#78350f' : '#0f172a'),

@@ -621,7 +621,7 @@ function realVals(st, ctx, D0) {
     : (D.log && D.log.name === st.txLog ? D.log : null);
   const agentByName = (n) => ORDER.map((k) => AG[k]).find((a) => a.name === n);
   const logAg = (log && agentByName(log.agent)) || sa;
-  // her lines are read out again with a tap (not while a call is on: speech.js says so)
+  // her lines are read out again with a tap (on a call speech.js mutes him while it reads)
   const hearLine = (l, i, who) => speech.hearVals(app, st, 'log:' + (log.name || 'live') + ':' + i, l.text, ORDER.find((x) => AG[x] === who) || 'donna', who.accent);
   const logBubbles = log ? (log.lines || []).filter((l) => l.text).map((l, i) => {
     if (l.who !== 'hq' && l.who !== 'filler') return Object.assign({ who: 'You', t: rich(l.text, { marks: false }), nc: '#15803d', fc: l.cancelled ? '#94a3b8' : '#0f172a', fs: '16px', fw: '500', deco: l.cancelled ? 'line-through' : 'none' }, speech.NO_HEAR);
@@ -650,9 +650,10 @@ function realVals(st, ctx, D0) {
     app.startCall(k, { continue: name });
   };
 
-  // Her texts heard with a tap; a call starting on this page stops a reading or a recording.
+  // Her texts heard with a tap; a call starting on this page stops a recording, and a reading started before it.
   const hearIn = (k, ag) => (key, text) => speech.hearVals(app, st, key, text, k, ag.accent);
-  if (st.onCall && (speech.rt.phase || speech.rt.reading)) setTimeout(() => speech.stopAll(app), 0);
+  // (a reading started on the call goes on: it mutes him meanwhile)
+  if (st.onCall && (speech.rt.phase || (speech.rt.reading && !speech.rt.readCall))) setTimeout(() => speech.stopAll(app), 0);
 
   // One tap between Donna's and Moneypenny's chats (when this HQ has Moneypenny's line)
   const other = st.chatAgent === 'donna' ? 'mp' : st.chatAgent === 'mp' ? 'donna' : null;

@@ -7,9 +7,10 @@
 // Listen: a tap on one of her texts (or one of her lines in a past call) reads it out in her voice
 // (POST api/say, the voice picked for her on this device). A tap again stops it; another text
 // stops the first. Never his own texts.
-// One recording and one reading at a time, and neither while a call is on this page.
+// One recording and one reading at a time. No recording while a call is on this page; a reading on a
+// call mutes him the way the Mute button does, and puts the mute back afterwards (MUTE_AFTER).
 // Both endpoints take plain fetch (see API.md): api.js speaks JSON only.
-import { HOLD_MS, TALK_SOUND_MS, wakeSound, talkCue } from './call.js';
+import { HOLD_MS, TALK_SOUND_MS, wakeSound, talkCue, callHooks, setCallMuted } from './call.js';
 
 // ---------------------------------------------------------------- what can be checked without a browser
 
@@ -71,13 +72,14 @@ export const env = {
   },
   later: (f, ms) => setTimeout(f, ms),
   cue: (voiceOn) => { try { talkCue(voiceOn); } catch (e) { /* no sound */ } },
-  wake: () => { try { wakeSound(); } catch (e) { /* no sound */ } }
+  wake: () => { try { wakeSound(); } catch (e) { /* no sound */ } },
+  mute: (app, m) => setCallMuted(app, m) // the call's own mute, as the Mute button
 };
 
 // ---------------------------------------------------------------- the one recording and the one reading
 
 export const rt = { box: '', phase: '', turn: 0, stream: null, rec: null, chunks: [], pressId: null, holdT: null, held: false,
-  eaten: false, hooked: false, reading: '', readTurn: 0, player: null, url: '' };
+  eaten: false, hooked: false, reading: '', readTurn: 0, player: null, url: '', readCall: false, muteWas: null, app: null };
 
 const show = (app, box, phase) => {
   rt.box = phase ? box : ''; rt.phase = phase;
@@ -246,7 +248,29 @@ function player() {
   }
   return rt.player;
 }
-export function stopReading(app) {
+// ---- the mute while a line is read on a call
+// What the mute does once the reading ends, is stopped or fails: 'back' puts it as it was before
+// the tap (muted stays muted, open opens again); 'muted' would leave him muted.
+export const MUTE_AFTER = 'back';
+function muteForReading(app) {
+  if (rt.muteWas !== null) return; // already held for the line before
+  rt.muteWas = !!app.state.muted;
+  env.mute(app, true);
+}
+export function muteBack(app) {
+  if (rt.muteWas === null) return;
+  const was = rt.muteWas;
+  rt.muteWas = null;
+  if (app && app.state.onCall) env.mute(app, MUTE_AFTER === 'back' ? was : true);
+}
+// He pressed Mute or the space bar himself: his press wins, nothing is put back, and the reading stops.
+callHooks.byHand = () => { rt.muteWas = null; if (rt.reading) stopReading(rt.app); };
+// Her lines on the call (call.js's tLines) are tapped the same way as her texts.
+callHooks.hearLine = (app, st, key, text, k, accent) => hearVals(app, st, key, text, k, accent);
+
+// keep: another line takes over, so the mute held stays held.
+export function stopReading(app, keep) {
+  if (!keep) muteBack(app);
   rt.readTurn++;
   const p = rt.player;
   if (p) { try { p.onended = null; p.pause(); p.removeAttribute('src'); p.load(); } catch (e) { /* stopped */ } }
@@ -271,13 +295,15 @@ export async function hear(app, key, text, k, e) {
   if (!isHearTap(e)) return;
   if (e && e.detail > 1) { if (rt.reading === key) stopReading(app); return; } // a double click selects a word
   if (rt.reading === key) { stopReading(app); return; }
-  stopReading(app);
-  if (app.state.onCall) { app.say(WORDS.onCall); return; }
-  if (rt.phase) return; // while he talks into a box nothing is read out (it would be heard)
+  stopReading(app, true);
+  if (rt.phase) { muteBack(app); return; } // while he talks into a box nothing is read out (it would be heard)
   const words = sayable(text);
-  if (!words) return;
+  if (!words) { muteBack(app); return; }
   const p = player();
-  if (!p) { app.say(WORDS.readFailed); return; }
+  if (!p) { muteBack(app); app.say(WORDS.readFailed); return; }
+  rt.app = app;
+  rt.readCall = !!app.state.onCall;
+  if (rt.readCall) muteForReading(app); else muteBack(app);
   try { p.src = silence(); const q = p.play(); if (q && q.catch) q.catch(() => {}); } catch (x) { /* fine without */ }
   const turn = ++rt.readTurn;
   rt.reading = key;
