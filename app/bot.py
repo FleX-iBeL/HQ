@@ -908,6 +908,8 @@ if __name__ == "__main__":
                 args = ["unplan", ask["unplan"]]
             elif isinstance(ask.get("repeat"), str) and isinstance(ask.get("rule"), str):  # H245
                 args = ["repeat", ask["repeat"], ask["rule"][:200] or "off"]
+            elif isinstance(ask.get("time"), str) and isinstance(ask.get("value"), str):
+                args = ["time", ask["time"], ask["value"][:40] or "off"]
             elif ask.get("undo") is True:
                 args = ["undo"]
             else:
@@ -947,6 +949,8 @@ if __name__ == "__main__":
                 said = await asyncio.to_thread(_todo.unplan, ask["unplan"], by)
             elif isinstance(ask.get("repeat"), str) and isinstance(ask.get("rule"), str):  # H245
                 said = await asyncio.to_thread(_todo.repeat, ask["repeat"], ask["rule"][:200] or "off", by)
+            elif isinstance(ask.get("time"), str) and isinstance(ask.get("value"), str):  # the time it takes
+                said = await asyncio.to_thread(_todo.set_time, ask["time"], ask["value"][:40] or "off", by)
             elif ask.get("undo") is True:
                 said = await asyncio.to_thread(_todo.undo, by)  # F115: his own last change
             else:

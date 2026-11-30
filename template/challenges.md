@@ -23,6 +23,8 @@ Urgent: if nothing changes when it doesn't happen, it's not urgent.
 
 **Status:** open (not scheduled yet), scheduled (has a date in the calendar), on hold (paused on purpose), waiting (on someone else).
 
+**Time:** how long a thing takes, kept in its Notes as "Time: 45 min." or "Time: 1 hour 30." (set it in the app or just say it). Without one it shows as not timed yet.
+
 ## 0. Commitments towards other people
 
 | Challenge | Type | For | Deadline | Status | In calendar | Added | Notes |

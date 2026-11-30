@@ -200,7 +200,7 @@
     },
     {
      "title": "Planned, or not yet",
-     "text": "On an item, Plan it in picks the block in your calendar where it gets done, from the coming two weeks. One block can hold more than one item, and on a call you just say which block. The item then shows that block's day and time, also when the block moves.",
+     "text": "On an item, Plan it in picks the block in your calendar where it gets done, from the coming two weeks. One block can hold more than one item, and on a call you just say which block. The item then shows that block's day and time, also when the block moves. Time says how long it takes, in minutes or hours; what has no time yet says Not timed yet. Ask {donna} to plan your next week and she books the timed ones into the blocks of their own kind.",
      "go": "todo"
     },
     {

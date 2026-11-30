@@ -24,6 +24,9 @@ column the other list doesn't have goes into its Notes), and writes one line in 
     python3 app/todo.py plan "ITEM" "BLOCK"     H243: the item is planned in that calendar block (linked by hand)
     python3 app/todo.py unplan "ITEM"           the link taken off
     python3 app/todo.py repeat "ITEM" "RULE"     H245: it comes back by itself when it's ticked off (RULE: off to stop)
+    python3 app/todo.py time "ITEM" "VALUE"     the time it takes (45, 45 min, 1.5h, 1h30, 2 hours; off takes it off)
+    python3 app/todo.py plan "ITEM" --event ID --cal CAL --start ISO --end ISO [--title "…"]
+                                                planned in an appointment just made for it alone (the connector's id)
 
 LIST is a list's number (0, 1, 2 …), a few words of its name, or matrix words: "important urgent", "important not
 urgent", "urgent", "neither", "wishlist", "groceries". ITEM is the item's id or a few words of it; more than one
@@ -61,6 +64,17 @@ the done row is written as always, and the item comes back on its own list, at i
 the next date as its deadline: one step on from its deadline (a day past the month's end is its last day, and the
 31st stays the 31st after a shorter month), or the first one after today when it has no date. One change, one undo,
 a log line each. Let go stops it: it doesn't come back. repeat ITEM off takes the rule off.
+
+The time an item takes: time ITEM VALUE writes "Time: 1 hour 30." in its Notes (in the row, as Repeats is), so it goes
+with the item through a rename, a move, done, let go (kept after the why), a repeating item coming back, and undo. It's
+typed loosely (45, 45 min, 1.5h, 1h30, 2 hours) and kept in one plain form: under an hour "45 min", from an hour up
+"1 hour 30". time ITEM off takes it off. An open to-do item without one is marked not timed yet (untimed in read()).
+
+Planning a week into the time boxes: blocks gives each block its kind (its colour, kinds.py), its length and how much
+of it is taken by to-do items' own appointments, by day with the day's all-day labels. An item planned into an
+appointment made for it alone (plan ITEM --event ID ..., right after the calendar connector made it) is linked like
+plan links, marked as its own; that appointment is then never a block to plan into, and its minutes count as taken in
+the block around it.
 """
 from __future__ import annotations
 
@@ -333,6 +347,8 @@ def read(p: Path | None = None, hide_moved: bool = True) -> dict:
                           "calendar": _field(r, "calendar"), "added": _field(r, "added"), "notes": _field(r, "notes"),
                           "at": _field(r, "at"), "often": _field(r, "often"),
                           "repeats": repeats_of(r),
+                          "minutes": time_of(r), "time": time_words(time_of(r)),
+                          "untimed": lst["kind"] in _TIME_KINDS and not time_of(r),
                           "fields": [[c, v] for c, v in r.items() if v and c != lst["columns"][0]],
                           "details": details_for(it["title"] + " " + " ".join(_RENAMED.findall(_field(r, "notes"))),
                                                  doc["details"]),
@@ -341,7 +357,7 @@ def read(p: Path | None = None, hide_moved: bool = True) -> dict:
     if hide_moved and _wish_moved():  # an old wishlist table still in the file: the app shows the new wishlist
         out = [l for l in out if l["kind"] != "wish"]
     return {"lists": out, "log": doc["log"][:12], "how": doc["how"], "file": p.name,
-            "changed": int(p.stat().st_mtime), "mail": very_important(), "blocks": blocks()}
+            "changed": int(p.stat().st_mtime), "mail": very_important(), "blocks": blocks(), "days": day_labels()}
 
 
 def very_important(folder_: Path | None = None) -> list[dict]:
@@ -565,6 +581,8 @@ def _move(p: Path, want_item: str, to: dict | str, at_value: str = "", note: str
             vals["at"] = at_value or _now().strftime("%Y-%m-%d %H:%M")
             if note:
                 vals["notes"] = note if dst["kind"] == "letgo" else " ".join(x for x in (note, vals.get("notes", "")) if x)
+                if dst["kind"] == "letgo" and time_of(r):  # its time goes with it, also when the why takes the notes' place
+                    vals["notes"] = f"{vals['notes']} Time: {time_words(time_of(r))}."
             for k in ("type", "for", "deadline", "calendar", "added", "often"):
                 vals.pop(k, None)
             vals.pop("status", None)
@@ -1085,6 +1103,90 @@ def repeat(item: str, rule: str, by: str = "", p: Path | None = None) -> dict:
         said += " When it's ticked off it comes back for " + _say_date(next_date(words, nd).isoformat()) + "."
     return {"ok": True, "said": said, "id": it["id"], "list": lst["key"], "repeats": words}
 
+# ---- the time an item takes ----------------------------------------------------------------------------------------
+
+_TIME = re.compile(r"(?<![\w])Time: (.+?)\.(?=\s|$)")
+TIME_MAX = 24 * 60  # a day at most
+_TIME_KINDS = ("commit", "q1", "q2", "q3", "q4", "other")  # the lists whose items are to-dos (not timed: marked)
+
+
+def time_words(minutes: int | None) -> str:
+    """How a time shows: under an hour "45 min", from an hour up "1 hour", "1 hour 30", "2 hours 15"."""
+    if not minutes:
+        return ""
+    h, m = divmod(int(minutes), 60)
+    if not h:
+        return f"{m} min"
+    return f"{h} hour{'s' if h > 1 else ''}" + (f" {m}" if m else "")
+
+
+def parse_time(text: str) -> int:
+    """A time said loosely, in minutes: 45, 45 min, 1.5h, 1,5 uur, 1h30, 1:30, 2 hours, 1 hour 30, half an hour."""
+    t = re.sub(r"\s+", " ", (text or "").strip().lower()).rstrip(".")
+    t = re.sub(r"(\d),(\d)", r"\1.\2", t)
+    t = re.sub(r"\ba (quarter|half)\b", r"\1", t)
+    words = {"half an hour": 30, "half hour": 30, "quarter of an hour": 15, "quarter hour": 15, "an hour": 60,
+             "one hour": 60, "an hour and a half": 90, "one and a half hours": 90, "hour and a half": 90}
+    if t in words:
+        return words[t]
+    mins = None
+    m = re.fullmatch(r"(\d{1,2}):(\d\d)", t)
+    if m:
+        mins = int(m.group(1)) * 60 + int(m.group(2))
+    else:
+        m = re.fullmatch(r"(\d+(?:\.\d+)?)\s*(?:h|hr|hrs|hour|hours|u|uur)(?![a-z])\s*(?:and\s+)?(?:(\d+)\s*(?:m|min|mins|minute|minutes)?)?", t)
+        if m:
+            mins = round(float(m.group(1)) * 60) + int(m.group(2) or 0)
+        else:
+            m = re.fullmatch(r"(\d+)\s*(?:m|min|mins|minute|minutes)?", t)
+            if m:
+                mins = int(m.group(1))
+    if mins is None:
+        raise ValueError(f"{text!r} isn't a time HQ knows: say it in minutes or hours, like 45, 45 min, 1.5h, 1h30 "
+                         "or 2 hours")
+    if not 1 <= mins <= TIME_MAX:
+        raise ValueError("a time is a minute up to a day")
+    return mins
+
+
+def time_of(row: dict) -> int | None:
+    """The item's time in minutes, kept in its Notes as "Time: 1 hour 30." (None when it has none)."""
+    m = _TIME.search(_field(row, "notes") or "")
+    if not m:
+        return None
+    try:
+        return parse_time(m.group(1))
+    except ValueError:
+        return None
+
+
+def set_time(item: str, value: str, by: str = "", p: Path | None = None) -> dict:
+    """The time the item takes (in its Notes, so it goes with it everywhere), or none any more ("off")."""
+    p = p or path()
+    off = (value or "").strip().lower() in ("", "off", "no", "none", "clear", "remove")
+    mins = None if off else parse_time(value)
+    with _lock:
+        before = p.read_text(encoding="utf8")
+        doc = parse(before)
+        lst, it = find_item(doc, item)
+        if lst["kind"] not in _TIME_KINDS:
+            raise ValueError(f"{it['title']} is on {_list_label(lst)}: only an open to-do item takes a time.")
+        had = time_of(it["row"])
+        if had == mins:
+            said = f"{it['title']} already takes {time_words(mins)}." if mins else f"{it['title']} has no time."
+            return {"ok": True, "said": said, "id": it["id"], "list": lst["key"], "minutes": mins}
+        cells = list(it["cells"]) + [""] * (len(lst["columns"]) - len(it["cells"]))
+        k = _note_at(lst)
+        note = re.sub(r"\s{2,}", " ", _TIME.sub("", cells[k])).strip()
+        cells[k] = (f"Time: {time_words(mins)}. " + note).strip() if mins else note
+        lines = list(doc["lines"])
+        lines[it["line"]] = _row_line(cells)
+        stamp = _now().strftime("%Y-%m-%d %H:%M")
+        what = f"takes {time_words(mins)}" if mins else "no time any more"
+        lines = _insert_log(lines, f"- {stamp}: {it['title']}: {what} ({_list_label(lst)}){_by(by)}.")
+        _write(p, before, lines, f"{it['title']}: {what}", by=by)
+    return {"ok": True, "said": f"{it['title']}: {what}.", "id": it["id"], "list": lst["key"], "minutes": mins}
+
 
 
 def undo(by: str | None = None) -> dict:
@@ -1193,6 +1295,15 @@ def _events() -> tuple[list[dict], dict]:
     return events, by
 
 
+def _looked() -> float:
+    """When the calendar was last read (0 when never)."""
+    try:
+        import agenda
+        return float(agenda._read().get("looked") or 0)
+    except Exception:
+        return 0.0
+
+
 def _ts(start: str) -> float:
     try:
         return datetime.fromisoformat(start).timestamp()
@@ -1226,15 +1337,70 @@ def _block(e: dict, now: float) -> dict:
             "past": bool(e.get("end")) and _ts(e.get("end", "")) < now}
 
 
+def _own_links(events: list[dict]) -> list[dict]:
+    """The to-do items that have an appointment of their own (made for the item, `plan ITEM --event`), each with the
+    appointment's times as the calendar has them now, or as they were linked while the last read doesn't show it yet."""
+    out = []
+    for ln in _links()["links"].values():
+        if not isinstance(ln, dict) or not ln.get("own"):
+            continue
+        e = next((x for x in events if x.get("id") == ln.get("block")
+                  or (ln.get("gid") and x.get("gid") == ln.get("gid"))), None)
+        out.append({"ids": {ln.get("block"), (e or {}).get("id")} - {None, ""}, "gid": ln.get("gid") or "",
+                    "start": (e or ln).get("start", ""), "end": (e or ln).get("end", ""), "item": ln.get("item", "")})
+    return out
+
+
+def _is_own(e: dict, own: list[dict]) -> dict | None:
+    """The own appointment of a to-do item this event is, or None (then it's a block things can be planned into)."""
+    return next((o for o in own if e.get("id") in o["ids"] or (o["gid"] and e.get("gid") == o["gid"])), None)
+
+
+def _minutes(start: str, end: str) -> int:
+    return max(0, round((_ts(end) - _ts(start)) / 60)) if start and end else 0
+
+
 def blocks(days: int = 14, now: float | None = None) -> list[dict]:
     """The calendar's timed blocks from now (still running included) to DAYS ahead, soonest first: what an item can be
-    planned into. A day's all-day label isn't a block."""
+    planned into. A day's all-day label isn't a block, and neither is an appointment that is a to-do item's own. Each
+    block says its kind (from its colour, kinds.py), its length in minutes, and how many of those are already taken
+    by to-do items' own appointments inside it."""
     t = now or _now().timestamp()
     events, _ = _events()
-    out = [_block(e, t) for e in events
-           if not e.get("all_day") and e.get("start") and _ts(e.get("end") or e["start"]) > t
-           and _ts(e["start"]) < t + days * 86400]
+    own = _own_links(events)
+    try:
+        import kinds as _kinds
+        ks = _kinds.kinds()
+    except Exception:
+        _kinds, ks = None, []
+    names = {k["id"]: k["name"] for k in ks}
+    out = []
+    for e in events:
+        if e.get("all_day") or not e.get("start") or _ts(e.get("end") or e["start"]) <= t \
+                or _ts(e["start"]) >= t + days * 86400 or _is_own(e, own):
+            continue
+        b = _block(e, t)
+        kid = _kinds.kind_of(e.get("gcolor"), ks) if _kinds else ""
+        a, z = _ts(e["start"]), _ts(e.get("end") or e["start"])
+        taken = sum(max(0.0, min(z, _ts(o["end"])) - max(a, _ts(o["start"]))) for o in own if o["start"] and o["end"])
+        b.update({"cal": e.get("cal", ""), "kind": kid, "kind_name": names.get(kid, ""),
+                  "minutes": _minutes(e["start"], e.get("end", "")), "taken": round(taken / 60)})
+        out.append(b)
     out.sort(key=lambda b: _ts(b["start"]))
+    return out
+
+
+def day_labels(days: int = 14, now: float | None = None) -> list[dict]:
+    """Each day from today to DAYS ahead with the titles of its all-day appointments (a day's label, its theme)."""
+    t = now or _now().timestamp()
+    events, _ = _events()
+    today = datetime.fromtimestamp(t).date()
+    out = []
+    for n in range(days):
+        d = (today + timedelta(days=n)).isoformat()
+        labels = [e.get("title", "") for e in events if e.get("all_day") and (e.get("start") or "")[:10] <= d
+                  and (d < (e.get("end") or "")[:10] if e.get("end") else (e.get("start") or "")[:10] == d)]
+        out.append({"day": d, "labels": labels})
     return out
 
 
@@ -1252,10 +1418,14 @@ def _plans(now: float | None = None):
             return None
         key = ln.get("block", "")
         e = (next((x for x in events if x.get("id") == key), None)
-             or next((x for x in events if by.get(x.get("id")) == key or x.get("mark_id") == key), None))
+             or next((x for x in events if by.get(x.get("id")) == key or x.get("mark_id") == key), None)
+             or next((x for x in events if ln.get("gid") and x.get("gid") == ln.get("gid")), None))
         b = _block(e or ln, t)
         b["id"] = key
         b["seen"] = e is not None  # False: not in the last read of the calendar, so its time as it was linked
+        b["own"] = bool(ln.get("own"))  # an appointment made for this item alone, not a block several share
+        if e is None and ln.get("own") and float(ln.get("ts") or 0) >= _looked():
+            b["seen"] = None  # made after the last read of the calendar: not missing, just not read yet
         return b
     return one
 
@@ -1324,6 +1494,13 @@ def plan(item: str, block: str, by: str = "", p: Path | None = None) -> dict:
         if lst["kind"] in ("done", "letgo", "grocoff"):
             raise ValueError(f"{it['title']} is on {_list_label(lst)}, so there's nothing to plan.")
         e = _find_block(block, t)
+        o = _is_own(e, _own_links(_events()[0]))
+        if o and _norm(o["item"]) != _norm(it["title"]):
+            raise ValueError(f"{e.get('title', 'That appointment')} is {o['item']}'s own appointment, not a block to "
+                             "plan into.")
+        if o:
+            return {"ok": True, "said": f"{it['title']} is already planned in its own appointment.", "id": it["id"],
+                    "list": lst["key"]}
         links = _links()
         was = json.loads(json.dumps(links))
         key = e.get("mark_id") or e.get("id", "")
@@ -1334,6 +1511,47 @@ def plan(item: str, block: str, by: str = "", p: Path | None = None) -> dict:
         when = agenda.when_words(e)
         stamp = _now().strftime("%Y-%m-%d %H:%M")
         what = f"planned in {e.get('title', 'a block')} ({when})"
+        lines = _insert_log(list(doc["lines"]), f"- {stamp}: {it['title']}: {what}{_by(by)}.")
+        _write(p, before, lines, f"{it['title']}: {what}", links_before=was, links_after=links, by=by)
+        _save_links(links)
+    return {"ok": True, "said": f"{it['title']}: {what}.", "id": it["id"], "list": lst["key"]}
+
+
+def plan_own(item: str, event: str, cal: str, start: str, end: str, title: str = "", by: str = "",
+             p: Path | None = None) -> dict:
+    """The item linked to an appointment made for it alone, just now, with the calendar connector: EVENT is the id
+    the connector gave back, CAL the calendar it was made in, START and END its times as sent. HQ's saved copy of the
+    calendar doesn't hold it yet, so the link keeps the times and the Google id; the next read of the calendar gives
+    the appointment HQ's own id for that calendar and id, and the link is matched to it by either one."""
+    p = p or path()
+    if not (event or "").strip():
+        raise ValueError("the appointment's id, as the calendar gave it back, is needed")
+    try:
+        a, z = datetime.fromisoformat(start), datetime.fromisoformat(end)
+    except (TypeError, ValueError):
+        raise ValueError("its start and end, as YYYY-MM-DDTHH:MM (with the offset, as sent to the calendar)")
+    if z <= a:
+        raise ValueError("its end comes after its start")
+    import agenda
+    cal = (cal or "primary").strip()
+    with _lock:
+        before = p.read_text(encoding="utf8")
+        doc = parse(before)
+        lst, it = find_item(doc, item)
+        if lst["kind"] in ("done", "letgo", "grocoff"):
+            raise ValueError(f"{it['title']} is on {_list_label(lst)}, so there's nothing to plan.")
+        events = _events()[0]
+        seen = next((x for x in events if x.get("gid") == event.strip()), None)
+        links = _links()
+        was = json.loads(json.dumps(links))
+        e = {"title": (title or "").strip() or it["title"], "start": start, "end": end}
+        links["links"][_norm(it["title"])] = {
+            "item": it["title"], "block": (seen or {}).get("id") or agenda._event_id(cal, event.strip()),
+            "gid": event.strip(), "cal": cal, "title": e["title"], "start": start, "end": end,
+            "calendar": (seen or {}).get("calendar", ""), "own": True, "at": _now().strftime("%Y-%m-%d %H:%M"),
+            "ts": _now().timestamp()}
+        stamp = _now().strftime("%Y-%m-%d %H:%M")
+        what = f"planned in its own appointment ({agenda.when_words(e)})"
         lines = _insert_log(list(doc["lines"]), f"- {stamp}: {it['title']}: {what}{_by(by)}.")
         _write(p, before, lines, f"{it['title']}: {what}", links_before=was, links_after=links, by=by)
         _save_links(links)
@@ -1352,7 +1570,8 @@ def unplan(item: str, by: str = "", p: Path | None = None) -> dict:
         was = json.loads(json.dumps(links))
         ln = links["links"].pop(_norm(it["title"]))
         stamp = _now().strftime("%Y-%m-%d %H:%M")
-        what = f"no longer planned in {ln.get('title') or 'its block'}"
+        what = f"no longer planned in {ln.get('title') or 'its block'}" + (
+            " (its own appointment stays in the calendar)" if ln.get("own") else "")
         lines = _insert_log(list(doc["lines"]), f"- {stamp}: {it['title']}: {what}{_by(by)}.")
         _write(p, before, lines, f"{it['title']}: {what}", links_before=was, links_after=links, by=by)
         _save_links(links)
@@ -1364,8 +1583,18 @@ def blocks_text(days: int = 14) -> str:
     if not bs:
         return "No calendar blocks coming up in the last read of the calendar."
     import agenda
-    return "Calendar blocks coming up (plan ITEM BLOCK takes the id after #):\n" + "\n".join(
-        f"- {b['title']} ({agenda.when_words(b)}; {b['calendar'] or 'Main'}) #{b['id']}" for b in bs)
+    labels = {d["day"]: d["labels"] for d in day_labels(days)}
+    out, day = ["Calendar blocks coming up, by day (plan ITEM BLOCK takes the id after #; a to-do item's own "
+                "appointment isn't a block and isn't listed):"], None
+    for b in bs:
+        d = b["start"][:10]
+        if d != day:
+            day = d
+            out.append(f"{_say_date(d)}" + (f" (the day's label: {', '.join(labels[d])})" if labels.get(d) else ""))
+        out.append(f"- {b['title']} ({agenda.when_words(b)}; {b['calendar'] or 'Main'}; "
+                   f"{b['kind_name'] or 'no kind'}; {b['minutes']} min, {b['taken']} taken by planned items) "
+                   f"#{b['id']} cal {b['cal'] or '?'}")
+    return "\n".join(out)
 
 
 # ---- for a call ------------------------------------------------------------------------------------------------
@@ -1423,6 +1652,10 @@ def show(want: str, p: Path | None = None) -> str:
         out.append(f"- {c}: {v}")
     if it.get("repeats"):
         out.append(f"- repeats: {it['repeats']}")
+    if it.get("time"):
+        out.append(f"- time: {it['time']}")
+    elif it.get("untimed"):
+        out.append("- time: not timed yet")
     if it.get("planned") and it["planned"].get("short"):
         out.append(f"- planned: {it['planned']['short']}")
     for para in it.get("details") or []:
@@ -1452,6 +1685,7 @@ def summary(p: Path | None = None) -> str:
             it["title"] + (f" [{it['deadline']}]" if it["deadline"] else "") + (f" ({it['status']})" if it["status"] and it["status"] != "open" else "")
             + (f" (planned {it['planned']['short']}, {it['planned']['title']})" if it.get("planned") else "")
             + (f" (repeats {it['repeats']})" if it.get("repeats") and lst["kind"] not in ("done", "letgo") else "")
+            + (f" ({it['time']})" if it.get("time") and lst["kind"] in _TIME_KINDS else " (not timed yet)" if it.get("untimed") else "")
             + f" #{it['id']}" for it in items)))
     if d.get("mail"):
         out.append(f"Very important mail waiting for an answer: {len(d['mail'])}")
@@ -1471,7 +1705,7 @@ def main(argv: list[str]) -> int:
     args = list(argv)
     # H203: on the backup HQ, a change to the list goes to the main one, which writes it (role.WRITES), like the queue.
     if args and args[0] in ("add", "done", "letgo", "move", "tick", "untick", "order", "rename", "undo", "plan",
-                             "unplan", "repeat") and not os.environ.get("HQ_ROLE_HERE"):
+                             "unplan", "repeat", "time") and not os.environ.get("HQ_ROLE_HERE"):
         sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "routine"))
         import role
         if role.is_backup():
@@ -1507,12 +1741,20 @@ def main(argv: list[str]) -> int:
             print(undo(by or None)["said"])
         elif cmd == "blocks":
             print(blocks_text(int(args[1]) if len(args) > 1 and args[1].isdigit() else 14))
+        elif cmd == "plan" and "--event" in args:
+            ev, cal, a, z, ti = (_opt(args, "--event"), _opt(args, "--cal"), _opt(args, "--start"), _opt(args, "--end"),
+                                 _opt(args, "--title"))
+            if len(args) < 2:
+                raise ValueError("which item?")
+            print(plan_own(args[1], ev, cal, a, z, ti, by=by)["said"])
         elif cmd == "plan" and len(args) >= 3:
             print(plan(args[1], args[2], by=by)["said"])
         elif cmd == "unplan" and len(args) >= 2:
             print(unplan(args[1], by=by)["said"])
         elif cmd == "repeat" and len(args) >= 3:
             print(repeat(args[1], args[2], by=by)["said"])
+        elif cmd == "time" and len(args) >= 3:
+            print(set_time(args[1], " ".join(args[2:]), by=by)["said"])
         else:
             print(__doc__.strip())
             return 2
