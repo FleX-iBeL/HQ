@@ -41,6 +41,7 @@ from claude_llm import ClaudeSessionLLMService, HelperFrame
 from fillers import FillerPlayer
 from pipeline import make_brain, make_stt, make_tts, warm_up_tts
 from policy import SESSION_TOOLS, Policy
+import thoughts
 import agenda
 import coaching
 import ringing
@@ -451,6 +452,11 @@ class Call:
                 "If it couldn't find it, say so.]")
 
     def _on_decision(self, tool, summary, decision):
+        try:  # 30 November 2026: the step in plain words on the page while he waits (never the command or the path)
+            if getattr(self, "llm", None) is not None:
+                self.llm.step(thoughts.plain_step(tool, decision))
+        except Exception:
+            pass
         if tool in SESSION_TOOLS and tool != "Skill":
             return  # loading tools and the session's own to-do list: noise in a transcript
         self.transcript.tool(summary, decision.verdict, decision.why)

@@ -45,6 +45,7 @@ from claude_agent_sdk import (
     StreamEvent,
     SystemMessage,
     TextBlock,
+    ThinkingBlock,
     UserMessage,
 )
 
@@ -113,6 +114,20 @@ class ToolStarted:
     name: str
 
 
+@dataclass
+class Thought:
+    """Yielded by ask() while Claude thinks (30 November 2026): a piece of her thinking as it streams in, for the page
+    only (app/thoughts.py). new is True on the first piece of a thinking block. Never spoken; kept only with her answer."""
+
+    text: str
+    new: bool = False
+
+
+# 30 November 2026: what a session asks for so her thinking comes back as text. Newer models leave it out by default
+# (only a signature); "summarized" gives the words. Adaptive keeps how much she thinks up to her, as before (effort).
+SHOW_THINKING = {"type": "adaptive", "display": "summarized"}
+
+
 def call_session_options(
     *,
     model: str,
@@ -123,6 +138,7 @@ def call_session_options(
     effort: str | None = "low",
     quick_context: str | None = None,
     resume: str | None = None,
+    thinking: bool = False,
 ) -> ClaudeAgentOptions:
     """A3: the same Claude as the user's chats in their workspace.
 
@@ -134,6 +150,7 @@ def call_session_options(
     lighter version built by quick_context.py, goes in front of the voice rules instead.
     F38: both go to the CLI in a file (append_file), however long they get.
     Settings, hooks, the deny list and the connectors load the same.
+    thinking (30 November 2026): ask for her thinking as text (SHOW_THINKING), so the page can show it while she works.
     """
 
     async def pre_tool_use(hook_input, tool_use_id, context):
@@ -172,6 +189,7 @@ def call_session_options(
         can_use_tool=can_use_tool,
         include_partial_messages=True,
         effort=effort,
+        **({"thinking": SHOW_THINKING} if thinking else {}),
         max_buffer_size=MAX_BUFFER,  # F60
         # Fable, 27 October 2026 (the open line, app/lines.py): the agent's last session picked up again, with
         # this fresh system prompt (her identity and the briefing) on top of what she remembers.
@@ -240,6 +258,7 @@ class ClaudeBrain:
         effort: str | None = "low",
         options: ClaudeAgentOptions | None = None,
         tools: list[str] | None = None,
+        thinking: bool = False,
     ):
         if options is None:
             cwd.mkdir(parents=True, exist_ok=True)
@@ -258,6 +277,7 @@ class ClaudeBrain:
             strict_mcp_config=True,
             include_partial_messages=True,
             effort=effort,
+            **({"thinking": SHOW_THINKING} if thinking else {}),  # 30 November 2026, as call_session_options
             max_buffer_size=MAX_BUFFER,  # F60
             # No side calls (the CLI otherwise runs small Haiku jobs next to each turn).
             env={"CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1"},
@@ -344,8 +364,11 @@ class ClaudeBrain:
 
     # -- turns ---------------------------------------------------------------
 
-    async def ask(self, text: str, _retry: bool = False) -> AsyncIterator["str | ToolStarted"]:
+    async def ask(self, text: str, _retry: bool = False) -> AsyncIterator["str | ToolStarted | Thought"]:
         """Send one user turn and yield the reply as text pieces, as they arrive.
+
+        Also ToolStarted when a tool call starts, and Thought pieces while she thinks (only when the session asked for
+        her thinking as text): callers that only want the words keep the strings.
 
         If the caller is cancelled mid-reply (the user cut in) or closes the generator
         early, the rest of the reply is interrupted in the CLI and dropped. Callers should
@@ -369,6 +392,7 @@ class ClaudeBrain:
             self._answering = True
             t0 = time.perf_counter()
             streamed = False
+            thought_streamed = False  # her thinking came as deltas, so the finished blocks aren't yielded again
             got_result = False
             died = False
             try:
@@ -394,6 +418,12 @@ class ClaudeBrain:
                                 stats.tools.append(tool)
                                 yield ToolStarted(tool)
                                 continue
+                            th = _thinking_delta(msg.event)
+                            if th is not None:
+                                thought_streamed = True
+                                if th[1] or th[0]:
+                                    yield Thought(th[0], new=th[1])
+                                continue
                             piece = _text_delta(msg.event)
                             if piece:
                                 if stats.first_text_s is None:
@@ -402,6 +432,10 @@ class ClaudeBrain:
                                 stats.text += piece
                                 yield piece
                     elif isinstance(msg, AssistantMessage):
+                        if not thought_streamed and msg.parent_tool_use_id is None:
+                            for b in msg.content:  # her thinking came only as a finished block
+                                if isinstance(b, ThinkingBlock) and b.thinking:
+                                    yield Thought(b.thinking, new=True)
                         # Only used when nothing was streamed (e.g. an API error text).
                         if not streamed and msg.parent_tool_use_id is None:
                             full = "".join(b.text for b in msg.content if isinstance(b, TextBlock))
@@ -511,6 +545,15 @@ def _tool_start(event: dict) -> str | None:
         block = event.get("content_block") or {}
         if block.get("type") in ("tool_use", "server_tool_use", "mcp_tool_use"):
             return block.get("name") or "tool"
+    return None
+
+
+def _thinking_delta(event: dict) -> tuple[str, bool] | None:
+    """A piece of her thinking: (text, starts a new block), or None when the event isn't thinking."""
+    if event.get("type") == "content_block_start" and (event.get("content_block") or {}).get("type") == "thinking":
+        return ((event.get("content_block") or {}).get("thinking") or "", True)
+    if event.get("type") == "content_block_delta" and (event.get("delta") or {}).get("type") == "thinking_delta":
+        return ((event.get("delta") or {}).get("thinking") or "", False)
     return None
 
 

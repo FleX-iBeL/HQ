@@ -82,10 +82,10 @@ class CallTranscript:
     def _line(self, text: str) -> None:
         self._write(f"- {now().strftime('%H:%M:%S')} {text}\n")
 
-    def _tell(self, who: str, text: str) -> None:
+    def _tell(self, who: str, text: str, **extra) -> None:
         if self.on_line and text:
             try:
-                self.on_line(who, text)
+                self.on_line(who, text, **extra) if extra else self.on_line(who, text)
             except Exception:
                 pass
 
@@ -111,12 +111,19 @@ class CallTranscript:
         except OSError:
             pass
 
-    def reply(self, words: str, *, cut_off: bool = False) -> None:
+    def reply(self, words: str, *, cut_off: bool = False, took: str = "", thinking: list | None = None) -> None:
+        """took (30 November 2026): how long he waited for her first words ("3s", "1m5s"); thinking: what she thought and
+        did before it ([{k, x}], thoughts.Stream.full). Both go to the page with her line, and are kept in the file as a
+        thinking line of their own right before hers (thoughts.to_line), never as something said."""
         # H82: her lines keep their line breaks (a list), for the chat; in the file they are <br>.
         words = _keep_lines(words)
         if not words and not cut_off:
             return
-        self._tell("hq", (words or "…") + (" (cut off)" if cut_off else ""))
+        extra = {**({"took": took} if took else {}), **({"thinking": thinking} if thinking else {})}
+        self._tell("hq", (words or "…") + (" (cut off)" if cut_off else ""), **extra)
+        if took or thinking:
+            import thoughts
+            self._line(thoughts.to_line(thinking or [], took))
         words = words.replace("\n", "<br>")
         hq = f"**HQ ({self.speaker}):**" if self.speaker else "**HQ:**"
         if cut_off:
@@ -184,13 +191,21 @@ def _agent_of(path: Path) -> str:
 
 def read_lines(path: Path) -> list[dict]:
     """H34: what was said on a saved call, the way the chat on the call page shows it:
-    his lines, her lines and her waiting lines. Tool lines and call notes are left out."""
+    his lines, her lines and her waiting lines. Tool lines and call notes are left out. Her thinking line (30 November
+    2026) is never a line of its own here: its pieces and the time go with her next line, as `thinking` and `took`."""
     out = []
+    held: dict = {}
     for raw in path.read_text(encoding="utf8").splitlines():
         m = _LINE.match(raw)
         if not m:
             continue
         hhmm, rest = m.groups()
+        if rest.startswith("*thinking"):  # 30 November 2026: her thinking before her next line; never said
+            import thoughts
+            got = thoughts.from_line(rest)
+            if got:
+                held = {**({"thinking": got[0]} if got[0] else {}), **({"took": got[1]} if got[1] else {})}
+            continue
         marks = []
         while (mm := _MARK.search(rest)):
             marks.insert(0, mm.group(1))
@@ -201,7 +216,8 @@ def read_lines(path: Path) -> list[dict]:
         elif rest.startswith(_HERS) or _HERS_ON_THREE_WAY.match(rest):
             text = rest.split(":** ", 1)[1].strip().replace("<br>", "\n") + (" (cut off)" if "cut off" in marks else "")
             who3 = _HERS_ON_THREE_WAY.match(rest)
-            out.append({"who": "hq", "text": text, "at": hhmm, **({"agent": who3.group(1)} if who3 else {})})
+            out.append({"who": "hq", "text": text, "at": hhmm, **({"agent": who3.group(1)} if who3 else {}), **held})
+            held = {}
         elif rest.startswith("*filler: ") and rest.endswith("*"):
             out.append({"who": "filler", "text": rest[9:-1].strip(), "at": hhmm})
     return [line for line in out if line["text"]]

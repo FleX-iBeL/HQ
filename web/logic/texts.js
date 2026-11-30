@@ -11,6 +11,7 @@ import * as demo from './demo/texts.js';
 import { rich } from '../engine.js';
 import { fit, fitRef, fitBoxes, coarse } from './call.js';
 import * as speech from './speech.js';
+import * as thinkingOf from './thinking.js';
 
 export const NAME = 'texts';
 export const WIRED = true;
@@ -64,20 +65,34 @@ const LINE = { donna: 'direct.json', mp: 'direct.json?line=team', pepper: 'api/c
 const empty = () => ({ lines: {}, pending: { donna: [], pepper: [], mp: [] }, seen: { donna: readSeen('donna'), pepper: readSeen('pepper'), mp: readSeen('mp') },
   calls: null, callsError: '', log: null, logName: null, logError: '', push: null });
 
-// The thread as this page uses it: {at, from: 'me'|'agent', text, quiet, id}.
+// The thread as this page uses it: {at, from: 'me'|'agent', text, quiet, id, took, thinking}. took and thinking (30 November
+// 2026): the seconds he waited for her first words and what she thought before them, kept with her reply. While her reply runs: think, {since, items, skew} (the server's
+// progress: when his text went in, her thinking and steps, and how far this device's clock is from the server's).
+const tookOf = (m) => (typeof m.took === 'number' && m.took >= 0 ? m.took : null);
+// what she thought and did before her reply, kept with it (30 November 2026); shown above her text, never read out
+const thinkingKept = (m) => (m.from === 'me' ? null : thinkingOf.saved(m.thinking));
+function thinkOf(d, msgs, waiting) {
+  if (!waiting || !d || typeof d.now !== 'number') return null;
+  const p = d.progress && typeof d.progress === 'object' ? d.progress : null;
+  const mine = msgs.filter((m) => m.from === 'me').slice(-1)[0];
+  const since = p && typeof p.since === 'number' ? p.since : (mine ? mine.at : 0);
+  return { since, items: thinkingOf.items(p && p.items), skew: Date.now() / 1000 - d.now };
+}
 function shapeLine(k, d) {
   if (k === 'pepper') {
     if (d && d.off === 'Free') return { msgs: [], off: 'Free is on: none of your files. Turn it off in Settings to see your coaching line.', waiting: false };
     if (d && d.on === false) return { msgs: [], off: 'Life coaching is off. Turn it on in Settings, under What HQ helps you with.', waiting: false };
-    return { msgs: ((d && d.thread) || []).map((m) => ({ at: Number(m.at) || 0, from: m.from === 'me' ? 'me' : 'agent', text: m.text || '', id: m.id })), waiting: !!(d && d.waiting) };
+    const msgs = ((d && d.thread) || []).map((m) => ({ at: Number(m.at) || 0, from: m.from === 'me' ? 'me' : 'agent', text: m.text || '', id: m.id, took: tookOf(m), thinking: thinkingKept(m) }));
+    const waiting = !!(d && d.waiting);
+    return { msgs, waiting, think: thinkOf(d, msgs, waiting) };
   }
   // Without Moneypenny the server answers her line with Donna's: then she has no line here.
   if (k === 'mp' && d && d.line && d.line !== 'team') return { msgs: [], off: 'Moneypenny has no texts on this HQ.', waiting: false };
-  const msgs = ((d && d.messages) || []).map((m) => ({ at: Number(m.at) || 0, from: m.from === 'me' ? 'me' : 'agent', text: m.text || '', quiet: !!m.quiet, id: m.id }));
+  const msgs = ((d && d.messages) || []).map((m) => ({ at: Number(m.at) || 0, from: m.from === 'me' ? 'me' : 'agent', text: m.text || '', quiet: !!m.quiet, id: m.id, took: tookOf(m), thinking: thinkingKept(m) }));
   const last = msgs.filter((m) => !m.quiet).slice(-1)[0]; // her quiet note for herself isn't her answer
-  return { msgs, waiting: !!(last && last.from === 'me') };
+  const waiting = !!(last && last.from === 'me');
+  return { msgs, waiting, think: thinkOf(d, msgs, waiting) };
 }
-
 const patch = (app, fn) => app.setData(NAME, (old) => fn(old || empty()));
 function putLine(app, k, line) {
   patch(app, (o) => {
@@ -194,20 +209,22 @@ async function send(app, k, text, again) {
     setPending(app, k, (list) => list.map((p) => (p.id === id ? Object.assign({}, p, { state: 'failed' }) : p)));
   }
 }
-// After a text, look every 3 seconds until her answer is there (at most about 4 minutes).
+// After a text, look every second until her answer is there (at most about 4 minutes): the count of how long he's
+// waited goes on, and what she's thinking comes as it comes (30 November 2026; it was every 3 seconds).
+export const WAIT_LOOK_MS = 1000;
 const quickTimers = {};
 function quick(app, k) {
   clearTimeout(quickTimers[k]);
   let tries = 0;
   const look = async () => {
     const line = app.state.data[NAME] && app.state.data[NAME].lines[k];
-    if (!line || !line.waiting || ++tries > 80) return;
-    await fetchLine(app, k);
+    if (!line || !line.waiting || ++tries > 240) return;
+    if (k !== openAgent(app)) await fetchLine(app, k); // the open chat is looked at by the page's own tick
     markSeen(app);
     scrollEnd(false);
-    quickTimers[k] = setTimeout(look, 3000);
+    quickTimers[k] = setTimeout(look, WAIT_LOOK_MS);
   };
-  quickTimers[k] = setTimeout(look, 2500);
+  quickTimers[k] = setTimeout(look, WAIT_LOOK_MS);
 }
 
 // ---------------------------------------------------------------- her texts on this phone (push)
@@ -416,7 +433,8 @@ export async function load(app) {
     if (typeof document !== 'undefined') document.addEventListener('visibilitychange', () => { if (!document.hidden) readHere(); });
     // the service worker tells the page when a pushed text came in
     if (typeof navigator !== 'undefined' && navigator.serviceWorker) navigator.serviceWorker.addEventListener('message', () => lookAll(app).then(() => { markSeen(app); scrollEnd(false); }));
-    // The open chat every 3 seconds (as the old chat page), the other two every 15 (as the old dot).
+    // The open chat every 3 seconds (as the old chat page), the other two every 15 (as the old dot). While her answer
+    // runs in the open chat, every second (WAIT_LOOK_MS): the count goes on and her thinking comes as it comes.
     let tick = 0;
     setInterval(() => {
       if (app.demoMode || (typeof document !== 'undefined' && document.hidden)) return;
@@ -424,9 +442,11 @@ export async function load(app) {
       const k = openAgent(app);
       const moved = k !== lastOpen; // another chat came into view without a screen change (Thread on the Mac)
       lastOpen = k;
-      if (k) fetchLine(app, k).then(() => { markSeen(app); scrollEnd(moved); });
-      if (tick % 5 === 0) ORDER.filter((x) => x !== k).forEach((x) => fetchLine(app, x));
-    }, 3000);
+      const D = app.state.data[NAME];
+      const waiting = !!(k && D && D.lines[k] && D.lines[k].waiting);
+      if (k && (waiting || moved || tick % 3 === 0)) fetchLine(app, k).then(() => { markSeen(app); scrollEnd(moved); });
+      if (tick % 15 === 0) ORDER.filter((x) => x !== k).forEach((x) => fetchLine(app, x));
+    }, WAIT_LOOK_MS);
     // her texts on this phone: looked at once on every open, never inside the Mac app (it shows her texts itself)
     if (typeof location !== 'undefined' && !new URLSearchParams(location.search).has('app')) pushCheck(app, false);
   }
@@ -516,13 +536,18 @@ export function bubblesFor(k, D, ag, withPills, hearOf) {
   msgs.forEach((m, i) => {
     pill(m.at);
     out.push(m.from === 'me' ? mine(m.text, m.at)
-      : Object.assign({ t: rich(m.text, { at: clock(m.at) }), align: 'flex-start', bg: m.quiet ? 'transparent' : ag.tint, fg: m.quiet ? '#64748b' : '#0f172a', radius: '20px 20px 20px 6px', txText: true },
+      : Object.assign({ t: rich(m.text, { at: clock(m.at), took: m.quiet ? '' : thinkingOf.took(m.took), thought: m.thinking || null }),
+        align: 'flex-start', bg: m.quiet ? 'transparent' : ag.tint, fg: m.quiet ? '#64748b' : '#0f172a', radius: '20px 20px 20px 6px', txText: true },
         hearOf ? hearOf(k + ':' + (m.id || m.at) + ':' + i, m.text) : NO));
   });
   for (const p of pend) { pill(p.at); out.push(mine(p.text, p.state === 'sent' ? p.at : 0)); }
-  // while her answer is on its way
+  // while her answer is on its way: how long he's waited, and what she's thinking and doing, small in italics
   const sending = pend.some((p) => p.state === 'sent');
-  if (line && !line.off && (line.waiting || sending)) out.push(Object.assign({ t: ag.name + ' is typing…', align: 'flex-start', bg: 'transparent', fg: '#64748b', radius: '20px 20px 20px 6px', txText: true, txTyping: true }, NO));
+  if (line && !line.off && (line.waiting || sending)) {
+    const th = line.waiting ? line.think : null;
+    const count = th && th.since ? ' ' + thinkingOf.took(Date.now() / 1000 - th.skew - th.since) : '';
+    out.push(Object.assign({ t: rich(ag.name + ' is typing…' + count, { marks: false, think: th ? th.items : null }), align: 'flex-start', bg: 'transparent', fg: '#64748b', radius: '20px 20px 20px 6px', txText: true, txTyping: true }, NO));
+  }
   return out;
 }
 
@@ -617,7 +642,7 @@ function realVals(st, ctx, D0) {
   // The call that just ended shows from its own lines until it's saved.
   const rec = st.txLog === LIVE ? st.cEnded : null;
   const liveName = rec && D.live && D.live.at === rec.at ? D.live.name : '';
-  const log = rec ? { name: liveName, agent: (AG[rec.agent] || AG.donna).name, lines: rec.lines.map((l) => ({ who: l.who === 'me' ? 'user' : l.who, text: l.text, agent: l.agent, cancelled: l.cancelled, at: l.at })) }
+  const log = rec ? { name: liveName, agent: (AG[rec.agent] || AG.donna).name, lines: rec.lines.map((l) => ({ who: l.who === 'me' ? 'user' : l.who, text: l.text, agent: l.agent, cancelled: l.cancelled, at: l.at, took: l.took, thinking: l.thinking })) }
     : (D.log && D.log.name === st.txLog ? D.log : null);
   const agentByName = (n) => ORDER.map((k) => AG[k]).find((a) => a.name === n);
   const logAg = (log && agentByName(log.agent)) || sa;
@@ -627,7 +652,8 @@ function realVals(st, ctx, D0) {
     if (l.who !== 'hq' && l.who !== 'filler') return Object.assign({ who: 'You', t: rich(l.text, { marks: false }), nc: '#15803d', fc: l.cancelled ? '#94a3b8' : '#0f172a', fs: '16px', fw: '500', deco: l.cancelled ? 'line-through' : 'none' }, speech.NO_HEAR);
     const who = agentByName(l.agent) || logAg;
     if (l.who === 'filler') return Object.assign({ who: who.name, t: rich(l.text, { marks: false }), nc: who.accent, fc: '#64748b', fs: '14px', fw: '400', deco: 'none' }, hearLine(l, i, who));
-    return Object.assign({ who: who.name, t: rich(l.text), nc: who.accent, fc: '#0f172a', fs: '16px', fw: '400', deco: 'none' }, hearLine(l, i, who));
+    // what she thought before it and how long he waited, kept in the saved call (30 November 2026); only her words are read out
+    return Object.assign({ who: who.name, t: rich(l.text, { took: l.took || '', thought: thinkingOf.saved(l.thinking) }), nc: who.accent, fc: '#0f172a', fs: '16px', fw: '400', deco: 'none' }, hearLine(l, i, who));
   }) : [];
   let txLogLength = '…';
   if (log) {

@@ -362,6 +362,7 @@ def make_brain(model: str | None = None, policy: Policy | None = None, cwd=None,
             effort=effort,
             quick_context=quick_context.build(config.FOLDER, context=context) if context != "all" else None,
             resume=resume,  # the open line (app/lines.py): her last session, when the switch is on and it's fresh enough
+            thinking=config.CALL_THOUGHTS,  # 30 November 2026: her thinking on the page while she works
         )
     return ClaudeBrain(
         model=model,
@@ -371,6 +372,7 @@ def make_brain(model: str | None = None, policy: Policy | None = None, cwd=None,
         effort=effort,
         options=options,
         tools=None if demo else config.FREE_TOOLS if free else None,
+        thinking=config.CALL_THOUGHTS,
     )
 
 

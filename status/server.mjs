@@ -8,7 +8,8 @@
 // Starting it a second time does nothing. It listens only on 127.0.0.1; the phone reaches HQ through Tailscale serve.
 import { execFile, spawn } from 'node:child_process';
 import { existsSync, openSync } from 'node:fs';
-import { appendFile, mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
+import { appendFile, mkdir, readdir, readFile, realpath, unlink, writeFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
 import { createServer, request as httpRequest } from 'node:http';
 import { request as httpsRequest } from 'node:https';
 import { homedir } from 'node:os';
@@ -456,6 +457,24 @@ async function directThread(dir = DIRECT_DIR) {
   }
   return out.slice(-200);
 }
+// 30 November 2026: while her answer runs, what she's thinking and doing, from the reply's progress file in HQ's own
+// scratch/progress/ (app/thoughts.py writes it, keyed the same way by the line's folder, and removes it once she answered).
+// One whose writer has gone or that is over 20 minutes old is left over: removed, never shown.
+async function progressOf(dir) {
+  let file;
+  try {
+    let real = dir;
+    try { real = await realpath(dir); } catch {}
+    file = join(root, 'scratch', 'progress', createHash('sha256').update(real, 'utf8').digest('hex').slice(0, 16) + '.json');
+    const d = JSON.parse(await readFile(file, 'utf8'));
+    let alive = false;
+    try { process.kill(Number(d.pid), 0); alive = true; } catch (e) { alive = e && e.code === 'EPERM'; }
+    if (!alive || Date.now() / 1000 - Number(d.at || 0) > 20 * 60) { unlink(file).catch(() => {}); return null; }
+    return { since: d.since ?? null, items: Array.isArray(d.items) ? d.items : [] };
+  } catch {
+    return null;
+  }
+}
 async function directRoute(path0, req, res) {
   const json = (code, data) => res.writeHead(code, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }).end(JSON.stringify(data));
   const team = new URL(req.url ?? '/', 'http://x').searchParams.get('line') === 'team';
@@ -463,13 +482,15 @@ async function directRoute(path0, req, res) {
     if (!teamInfo || !teamInfo.key) teamInfo = (await agentInfo(['info', '--team'])) || teamInfo;
     // without Moneypenny the tool gives Donna: then her line is Donna's, as before
     const own = teamInfo && teamInfo.id !== (directInfo?.id ?? 'donna');
-    return json(200, { agent: teamInfo, line: own ? 'team' : 'direct', messages: await directThread(own ? TEAM_DIR : DIRECT_DIR) });
+    return json(200, { agent: teamInfo, line: own ? 'team' : 'direct', messages: await directThread(own ? TEAM_DIR : DIRECT_DIR),
+      progress: await progressOf(own ? TEAM_DIR : DIRECT_DIR), now: Date.now() / 1000 });
   }
   if (path0 === '/direct/key' && BESIDE) return json(200, { key: '', beside: true });
   if (path0 === '/direct.json' || path0 === '/direct/key') {
     if (!directInfo || !directInfo.key) directInfo = (await agentInfo(['info'])) || directInfo;
     if (path0 === '/direct/key') return json(directInfo ? 200 : 500, { key: directInfo?.key ?? '' });
-    return json(200, { agent: directInfo, line: 'direct', beside: BESIDE, messages: await directThread() });
+    return json(200, { agent: directInfo, line: 'direct', beside: BESIDE, messages: await directThread(),
+      progress: await progressOf(DIRECT_DIR), now: Date.now() / 1000 });
   }
   if (req.method !== 'POST' || req.headers['x-hq'] !== 'direct') return res.writeHead(403).end('Only the HQ page can text her');
   let body = {};

@@ -119,7 +119,7 @@
    "steps": [
     {
      "title": "What was said",
-     "text": "On a call, the speech bubble at the top opens what was said: the whole call as text while it happens. It's different from texting her: it's this call only. Lists and bold words show up there, but she never reads the marks out loud.",
+     "text": "On a call, the speech bubble at the top opens what was said: the whole call as text while it happens. It's different from texting her: it's this call only. Lists and bold words show up there, but she never reads the marks out loud. While she works on an answer you see what she's thinking there too, small and in italics, and how many seconds you've waited; it stays above her answer, and she never says it out loud.",
      "spot": "[aria-label=\"What was said\"]"
     },
     {

@@ -101,6 +101,10 @@ Server → page, on the data channel:
 |---|---|
 | `{"type": "hq-state", "state": "listening"}` | listening, hearing (he talks), transcribing (after he let go), thinking, speaking |
 | `{"type": "hq-chat", "who": "me", "text": "…"}` | a line for the chat: `who` is `me`, `hq` (her) or `filler`; on a three-way `agent` names who said it |
+| `{"type": "hq-chat", "who": "hq", "text": "…", "took": "3s", "thinking": [{"k": "t", "x": "…"}, {"k": "s", "x": "the to-do list"}]}` | her line with `took`: how long he waited for her first words of it ("3s", "1m5s"), measured from his turn going in, and `thinking`: what she thought (`t`) and the steps she took in plain words (`s`) before it, all of it; both optional, not on her hi. Kept in the saved call as a line `*thinking (3s): …<br>· …*` right before hers; `/api/calls/<name>` and `/api/last-call` give them back on her line as `took` and `thinking` |
+| `{"type": "hq-think", "on": true}` | his turn went in and she works on her answer: the page starts its count (`{"on": false}`: the turn is over, her thinking goes) |
+| `{"type": "hq-think", "items": [{"k": "t", "x": "…"}, {"k": "s", "x": "reading the calendar"}]}` | what she's thinking (`t`) and the steps she takes in plain words (`s`), the last few, each cut to its end, the call's marks taken out; the live line while she works |
+| `{"type": "hq-think", "took": 3.2}` | her first words came after this many seconds: the count stops there |
 | `{"type": "hq-cancellable", "on": true}` | the Cancel button may show (or go) |
 | `{"type": "hq-cancelled"}` | his last line was taken back: strike it through |
 | `{"type": "hq-hangup"}` | she hung up after his goodbye: close the call as a hang-up |
@@ -155,7 +159,7 @@ The mail list (what the hourly mail check found) comes with `/api/todo` as `mail
 
 | Method, path | Header | Body | Answer |
 |---|---|---|---|
-| GET `/api/coaching` | | | `{"on": true, "agent": {"id": "pepper", "name": "Pepper"}, "named": "", "map": true, "start": "let's go through my map", "layers": [{"n": 1, "name": "The vision", "status": "…", "word": "done", "counts": {"answered": 25, …}, "total": 32, "can_close": true, "items": [{"state", "key", "question", "note"}]}], "checkins": [{"key", "kind", "title", "due", "from", "next", "when", "line", "layer", "score"}], "due": 0, "thread": [{"at", "from": "me"\|"agent", "text", "why"}], "waiting": false}` (the coaching line is `thread`) |
+| GET `/api/coaching` | | | `{"on": true, "agent": {"id": "pepper", "name": "Pepper"}, "named": "", "map": true, "start": "let's go through my map", "layers": [{"n": 1, "name": "The vision", "status": "…", "word": "done", "counts": {"answered": 25, …}, "total": 32, "can_close": true, "items": [{"state", "key", "question", "note"}]}], "checkins": [{"key", "kind", "title", "due", "from", "next", "when", "line", "layer", "score"}], "due": 0, "thread": [{"at", "from": "me"\|"agent", "text", "why", "took"}], "waiting": false, "progress": null, "now": 1795718000.1}` (the coaching line is `thread`; `took`, `progress` and `now` as on `/direct.json`) |
 | POST `/api/coaching` | `x-hq: coaching` | `{"send": "a text to her"}`, `{"done": "<check-in key>"}`, `{"later": "<key>"}` | the same, plus `said` |
 | GET `/api/games` | | | `{"games": [{"id", "name", "for", "game", "rules", "win_text", "tracks": [{"id", "kind": "tick"\|"count"\|"diary", "name", "days": {"2026-11-03": "done"}, …}], "weeks": 8, "phase": "playing", "start", "end", "setup", "look_end", "length", "debrief", "best", "lean", "fears", "honest", "remind", "away"}], "kinds": {"tick": "…", "count": "…", "diary": "…"}}` |
 | POST `/api/games` | `x-hq: games` | with `"game": "<id>"` and for tick, count and note `"day": "YYYY-MM-DD"` (default today): `{"tick": "done"\|"x"\|"clear", "track"}`, `{"count": "5", "track", "set": false}`, `{"note": "…"}`, `{"diary": "…", "feel": "good", "track"}`, `{"week": "2", "text": "…"}`, `{"debrief": "…"}`, `{"undo": true}` | the games, plus `said` and `undo` |
@@ -203,7 +207,7 @@ Updates (on the call line itself):
 
 | Method, path | Header | Body | Answer |
 |---|---|---|---|
-| GET `/direct.json` | | | Donna's line: `{"agent": {"id": "donna", "name": "Donna", "colour": "#6d28d9", "key": "<VAPID public key>", "phones": 1}, "line": "direct", "messages": [{"at": 1795718000.1, "from": "me"\|"agent", "text": "…", "why": "reply"\|"remind"\|"mail"\|…, "id": "…"}]}` (the last 200) |
+| GET `/direct.json` | | | Donna's line: `{"agent": {"id": "donna", "name": "Donna", "colour": "#6d28d9", "key": "<VAPID public key>", "phones": 1}, "line": "direct", "messages": [{"at": 1795718000.1, "from": "me"\|"agent", "text": "…", "why": "reply"\|"remind"\|"mail"\|…, "id": "…", "took": 3.2, "thinking": [{"k": "t"\|"s", "x": "…"}]}], "progress": null, "now": 1795718000.1}` (the last 200). `took` and `thinking` (optional, on her reply): the seconds he waited for her first words, and what she thought and the steps she took before them, kept with it. While her reply runs, `progress` is `{"since": <when his text went in>, "items": [{"k": "t"\|"s", "x": "…"}]}` (her thinking and her steps in plain words, from HQ's own `scratch/progress/`, gone once she answered), else `null`; `now` is the server's clock, so the page counts the seconds right |
 | GET `/direct.json?line=team` | | | Moneypenny's line, the same shape, `"line": "team"` |
 | POST `/direct/send` | `x-hq: direct` | `{"text": "…", "line": "team"` (optional; Donna's without), `"lat", "lon"` (optional)`}` | `{"ok": true}`; her answer lands in the thread a little later: poll `/direct.json` |
 | GET `/direct/key` | | | `{"key": "<VAPID public key>"}` for `pushManager.subscribe` (`{"key": "", "beside": true}` next to the current HQ) |

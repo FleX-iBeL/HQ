@@ -186,11 +186,17 @@ async def _run_call(transport: SmallWebRTCTransport, handle_sigint: bool, connec
     call_state = CallState(connection.send_app_message if connection is not None else None)
     # H6: every spoken line also goes to the call page, for the chat log.
     if connection is not None:
-        def to_page(who: str, text: str) -> None:
+        def to_page(who: str, text: str, took: str = "", thinking: list | None = None) -> None:
             # H79: on a three-way call her lines say who said them (her colour in the chat)
             her = {"agent": call.transcript.speaker} if who == "hq" and call.transcript.speaker else {}
-            connection.send_app_message({"type": "hq-chat", "who": who, "text": text, **her})
+            connection.send_app_message({"type": "hq-chat", "who": who, "text": text, **her, **({"took": took} if took else {}),
+                                         **({"thinking": thinking} if thinking else {})})
         call.transcript.on_line = to_page
+
+        # 30 November 2026: what she's thinking and doing while he waits, and how long it took; the page only.
+        def think(msg: dict) -> None:
+            connection.send_app_message({"type": "hq-think", **msg})
+        call.llm.on_think = think
 
         # H31: the Cancel button shows while what he said can still be taken back.
         def cancellable(on: bool) -> None:

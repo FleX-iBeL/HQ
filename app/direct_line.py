@@ -376,10 +376,17 @@ def with_label(text: str, item: str = "", sender: str = "") -> str:
     return f"{str(item).strip()}: {text}"
 
 
-def add(sender: str, text: str, why: str = "", item: str = "", mid: str = "", quiet: bool = False) -> dict:
+def add(sender: str, text: str, why: str = "", item: str = "", mid: str = "", quiet: bool = False,
+        took: float | None = None, thinking: list | None = None) -> dict:
+    """took (30 November 2026): how many seconds he waited for her first words; thinking: what she thought and did before
+    it ([{k, x}], thoughts.Stream.full). Both kept with her reply, so the chat shows them above her text whenever it's
+    opened (his words: "it should be permanently there"). Only for the page: her next reply's context (history), the
+    search (thread_search) and the outbox read the text alone."""
     about = item
     m = {"at": round(time.time(), 3), "from": sender, "text": with_label(text, about, sender), "why": why, "id": mid or secrets.token_hex(8),
-         **({"item": item} if item else {}), **({"quiet": True} if quiet else {})}  # F103: the id of the work it's about, carried as an argument
+         **({"item": item} if item else {}), **({"quiet": True} if quiet else {}),  # F103: the id of the work it's about, carried as an argument
+         **({"took": round(float(took), 1)} if took is not None and took >= 0 else {}),
+         **({"thinking": thinking} if thinking else {})}
     import outbox  # H338: the style filter, the claim check, no question already answered, one text per topic, her batches
     m = outbox.check(m, folder(), read_lines(folder()), agent()["id"])
     if not written(m):
@@ -1213,26 +1220,31 @@ def reply() -> str | None:
     except OSError:
         return None  # another reply runs; it picks these up too
     last = None
+    import thoughts
+    shown = thoughts.progress_file(folder())  # 30 November 2026: what she's thinking while he waits, gone once she answered
     try:
         for _ in range(5):
             mine = unanswered()
             if not mine:
                 break
             words = "\n".join(m["text"] for m in mine)
-            answer = _answer(words, [m.get("id") for m in mine])
-            msg = add("agent", answer, "reply")
+            answer = _answer(words, [m.get("id") for m in mine], since=max(_at(m) for m in mine))
+            msg = add("agent", answer, "reply", took=LAST_TOOK, thinking=LAST_THINKING)
+            thoughts.clear_file(shown)
             push(msg["text"])
             _harvest(answer)
             last = msg["text"]
             for _k in range(CARRY_MOST):  # H338: on every agent's line, not only Moneypenny's
                 if unanswered() or not _promises(answer):
                     break
-                answer = _answer(CARRY_NOTE, [])  # 4 November 2026: she said she'd do the next step, so she does it now
-                msg = add("agent", answer, "reply")
+                answer = _answer(CARRY_NOTE, [], since=time.time())  # 4 November 2026: she said she'd do the next step, so she does it now
+                msg = add("agent", answer, "reply", took=LAST_TOOK, thinking=LAST_THINKING)
+                thoughts.clear_file(shown)
                 push(msg["text"])
                 _harvest(answer)
                 last = msg["text"]
     finally:
+        thoughts.clear_file(shown)
         fcntl.flock(lock, fcntl.LOCK_UN)
         lock.close()
     return last
@@ -1252,10 +1264,24 @@ def history(ids=(), most: int = 16) -> str:
                      f"{'(a note for yourself, never sent to him) ' if m.get('quiet') else ''}{m['text']}" for m in recent)
 
 
-def _answer(words: str, ids=()) -> str:
+# 30 November 2026: how many seconds he waited for the last answer's first words (from `since`, his text going in), for add().
+LAST_TOOK: float | None = None
+LAST_THINKING: list | None = None  # and what she thought and did before it (thoughts.Stream.full), kept with her reply
+
+
+def _answer(words: str, ids=(), since: float | None = None) -> str:
+    """Her answer to his words. since: when his text went in (the thread's time), so the page counts from there and
+    LAST_TOOK is the wait for her first words; LAST_THINKING what she thought and did, kept with her reply. While she
+    works her thinking and her steps go to the progress file (app/thoughts.py), which reply() removes once the answer
+    is written."""
+    global LAST_TOOK, LAST_THINKING
+    since = since if since is not None else time.time()
+    LAST_TOOK = LAST_THINKING = None
     if os.environ.get("HQ_DIRECT_DRY") == "1":
+        LAST_TOOK = max(0.0, time.time() - since)
         return f"Got it: {words[:80]}"
     import asyncio
+    import thoughts
     import brain as _brain
     import config as _config
     import policy as _policy
@@ -1268,6 +1294,8 @@ def _answer(words: str, ids=()) -> str:
     pol.pending = [tuple(p) for p in st.get("pending") or []]
     if pol.pending:
         pol.answer(words)  # his yes (or no) to what she asked last time
+    prog = thoughts.Progress(folder(), since)  # 30 November 2026: what she's thinking and doing, for the page only
+    pol.listener = lambda tool, summary, d: prog.step(thoughts.plain_step(tool, d))
     history_ = history(ids)
     rules = (_text_rules() + _agents.persona(a, user()).replace("on this call", "on this chat")
              .replace("call rules", "chat rules"))
@@ -1293,7 +1321,7 @@ def _answer(words: str, ids=()) -> str:
         model=a["model"], folder=_config.FOLDER, voice_rules=rules, policy=pol, cli_path=_config.CLAUDE_CLI,
         effort=_agents.effort_of(a, a["model"]),  # H282: her own thinking time
         quick_context=quick_context.build(_config.FOLDER, context=ctx) if ctx != "all" else None,
-        resume=resume)
+        resume=resume, thinking=_config.TEXT_THOUGHTS)
     b = _brain.ClaudeBrain(model=a["model"], system_prompt="", cwd=_config.FOLDER, options=opts)
     prompt = (f"The chat so far, newest last:\n{history_}\n\n" if history_ else "") + f"His new text:\n{words}"
 
@@ -1301,7 +1329,13 @@ def _answer(words: str, ids=()) -> str:
         out = []
         try:
             async for piece in b.ask(prompt):
-                if isinstance(piece, str):
+                if isinstance(piece, _brain.Thought):
+                    if piece.new:
+                        prog.new_thought()
+                    prog.thought(piece.text)
+                elif isinstance(piece, str):
+                    if piece.strip():
+                        prog.words()
                     out.append(piece)
         finally:
             try:
@@ -1326,9 +1360,12 @@ def _answer(words: str, ids=()) -> str:
                 model=a["model"], folder=_config.FOLDER, voice_rules=rules, policy=pol, cli_path=_config.CLAUDE_CLI,
                 effort=_agents.effort_of(a, a["model"]),
                 quick_context=None if sid else (quick_context.build(_config.FOLDER, context=ctx) if ctx != "all" else None),
-                resume=sid or resume)
+                resume=sid or resume, thinking=_config.TEXT_THOUGHTS)
             b2 = _brain.ClaudeBrain(model=a["model"], system_prompt="", cwd=_config.FOLDER, options=o2)
             return _clean(asyncio.run(asyncio.wait_for(go(b2, note if sid else prompt + "\n\n" + note), timeout=wait)))
+    if prog.first_words is not None:
+        LAST_TOOK = max(0.0, prog.first_words - since)
+    LAST_THINKING = prog.stream.full() or None
     if _backup():  # F58: the shared state.json is the main's; the backup keeps its open question here
         _write(_pending_file(), {"pending": [list(p) for p in pol.pending]})
     else:

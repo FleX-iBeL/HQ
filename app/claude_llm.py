@@ -48,7 +48,8 @@ from pipecat.services.llm_service import LLMService
 from pipecat.services.settings import LLMSettings
 
 import config
-from brain import ClaudeBrain, ToolStarted
+from brain import ClaudeBrain, Thought, ToolStarted
+import thoughts
 
 
 class JoinedHiFrame(DataFrame):
@@ -152,6 +153,12 @@ class ClaudeSessionLLMService(LLMService):
         # Call sets it), asked once the line bringing her in has been heard
         self.joined_hi = None
         self.hear_whole = None  # H165: async (use) -> the whole turn heard again, or None (pipeline sets it)
+        # 30 November 2026: told what she's thinking and doing while he waits, as a dict for the page (bot.py sends it as
+        # hq-think): {"on": True} when a turn of his goes in, {"items": [...]} as her thinking and steps come, {"took": s}
+        # at her first words, {"on": False} when the turn is over. Never spoken; kept only as the transcript's thinking
+        # line before her answer (transcript.reply), with the page's copy on her line.
+        self.on_think = None
+        self._think_flush = None
         self._hangup_task = None
         self._spoke_at = 0.0  # H75: when her voice last started, and stopped
         self._quiet_at = 0.0
@@ -379,6 +386,9 @@ class ClaudeSessionLLMService(LLMService):
         }
         self.turns.append(turn)
         t0 = turn["t0"]
+        if not hi:
+            turn["stream"] = thoughts.Stream()
+            self._think({"on": True})
         decided = len(self.policy.log) if self.policy else 0  # F106: what's refused from here on is this turn's
         self._replying = True
         self._cancel_asked = False
@@ -460,9 +470,55 @@ class ClaudeSessionLLMService(LLMService):
             if self.policy:
                 self.policy.end_of_turn()
             if self.transcript and not (turn.get("cancelled") and not turn["reply"].strip()):
-                self.transcript.reply(turn["reply"], cut_off=turn["interrupted"])
+                took = turn["first_text_s"] if not hi and turn["reply"].strip() else None
+                self.transcript.reply(turn["reply"], cut_off=turn["interrupted"],
+                                      took=thoughts.took(took) if took is not None else "",
+                                      thinking=turn["stream"].full() if turn.get("stream") is not None else None)
+            if not hi:
+                self._think({"on": False})
             await self.stop_processing_metrics()
             await self.push_frame(LLMFullResponseEndFrame())
+
+    # -- 30 November 2026: what she's thinking and doing, for the page only ---------------------------------
+
+    THINK_EVERY_S = 0.25  # her thinking goes to the page at most this often
+
+    def _think(self, msg: dict) -> None:
+        if self.on_think is None:
+            return
+        try:
+            self.on_think(msg)
+        except Exception:
+            pass
+
+    def _think_items(self, turn: dict, now: bool = False) -> None:
+        """Her stream so far to the page, at most every THINK_EVERY_S (what's held back goes a moment later)."""
+        if self.on_think is None or turn.get("stream") is None:
+            return
+        last = turn.get("think_sent", 0.0)
+        wait = self.THINK_EVERY_S - (time.perf_counter() - last)
+        if wait > 0 and not now:
+            if self._think_flush is None:
+                def flush(turn=turn):
+                    self._think_flush = None
+                    if self.turns and self.turns[-1] is turn:
+                        self._think_items(turn, now=True)
+                try:
+                    self._think_flush = asyncio.get_running_loop().call_later(wait, flush)
+                except RuntimeError:
+                    pass
+            return
+        turn["think_sent"] = time.perf_counter()
+        self._think({"items": turn["stream"].shown()})
+
+    def step(self, words: str | None) -> None:
+        """A step she takes, in plain words (thoughts.plain_step), told by the policy's listener (call.py)."""
+        if not words or not self._replying or not self.turns:
+            return
+        turn = self.turns[-1]
+        if turn.get("stream") is not None:
+            turn["stream"].step(words)
+            self._think_items(turn, now=True)
 
     CARRY_MOST = 2  # H338: her own next steps in one turn after a reply that only promised one
     CARRY_NUDGE = ("[Call system: you said you'd do a step yourself and nothing was done yet. Do it now, in this turn, then say "
@@ -503,6 +559,14 @@ class ClaudeSessionLLMService(LLMService):
         """One reply from the brain into the turn: spoken as it streams in, written for the chat, the marks taken out."""
         open_text = False  # text pushed since the last response start (for flushing at a tool)
         async for piece in reply:
+            if isinstance(piece, Thought):
+                st = turn.get("stream")
+                if st is not None:
+                    if piece.new:
+                        st.new_thought()
+                    st.thought(piece.text)
+                    self._think_items(turn)
+                continue
             if isinstance(piece, ToolStarted):
                 turn["tools"].append((time.perf_counter() - t0, piece.name))
                 turn["tool_pending"] = True
@@ -521,6 +585,8 @@ class ClaudeSessionLLMService(LLMService):
             if turn["first_text_s"] is None:
                 turn["first_text_s"] = time.perf_counter() - t0
                 await self.stop_ttfb_metrics()
+                if turn.get("stream") is not None:
+                    self._think({"took": round(turn["first_text_s"], 1)})
             if piece.strip():
                 self._tell_cancellable(False)  # H31: she has started answering
             if turn["reply"] and not turn["reply"][-1].isspace() and piece and not piece[0].isspace() and turn.get("tool_pending") is not None:

@@ -18,6 +18,7 @@
 // through a design or device switch.
 import * as demo from './demo/call.js';
 import { rich } from '../engine.js';
+import * as thinkingOf from './thinking.js';
 
 export const NAME = 'call';
 export const WIRED = true;
@@ -30,7 +31,8 @@ export const start = {
   // the real call (not used in demo mode)
   cs: 'idle', orb: 'listening', cLines: [], cPanel: [], cStarted: 0, cNow: 0, cMsg: '', cAgain: false, cLineDown: false,
   cCancel: false, cHold: false, cTrans: false, cUntapped: false, cAnswered: -1, cRing: null, cFree: false, cLabel: '',
-  cSeen: 0, cCxAsk: false, cEnded: null, cDev: 0
+  cSeen: 0, cCxAsk: false, cEnded: null, cDev: 0,
+  cThink: null // 30 November 2026: while she works on an answer, {at, items, took} (hq-think); the live line only
 };
 
 const PHASES = ['Calling…', 'Your turn', 'Listening…', 'Thinking…', 'Speaking'];
@@ -424,7 +426,7 @@ function ended(app, words) {
   const said = st0.cLines.some((l) => !l.old && (l.who === 'me' || l.who === 'hq'));
   const keep = !app.demoMode && st0.onCall && reading && said && how !== 'switch' && how !== 'callback';
   const record = keep ? { agent: st0.callAgent, lines: st0.cLines.filter((l) => l.who !== 'divider'), started: st0.cStarted, at: Date.now(), before: rt.lastSaved || '' } : null;
-  app.setState((x) => Object.assign({ onCall: false, confirmHang: false, cs: 'idle', cHold: false, cTrans: false, cCancel: false, cCxAsk: false, cUntapped: false,
+  app.setState((x) => Object.assign({ onCall: false, confirmHang: false, cs: 'idle', cThink: null, cHold: false, cTrans: false, cCancel: false, cCxAsk: false, cUntapped: false,
     cMsg: '', cAgain: false, cLineDown: false, cRing: null, demo: false, second: null, sheet: x.sheet === 'add' || x.sheet === 'callSound' ? null : x.sheet },
   record ? { cEnded: record, screen: 'callLog', txLog: '__live', space: record.agent, stack: x.stack.filter((k) => k !== 'call' && k !== 'transcript') } : leaveCall(x)));
   if (record && app.entered) app.entered('callLog');
@@ -484,8 +486,13 @@ function onMessage(app, ev) {
   if (m.type === 'hq-state') setOrb(app, m.state);
   else if (m.type === 'hq-chat' && m.text) {
     const who = m.who === 'hq' || m.who === 'filler' ? m.who : 'me';
-    app.setState((x) => ({ cLines: x.cLines.concat([{ who, text: String(m.text), agent: m.agent || '', cancelled: false, at: clock(Date.now()) }]) }));
+    // her answer: how long he waited and what she thought before it stay with it (the server sends what it kept)
+    const extra = who !== 'hq' ? {} : { took: typeof m.took === 'string' ? m.took : '', thinking: thinkingOf.saved(m.thinking) };
+    app.setState((x) => ({ cLines: x.cLines.concat([Object.assign({ who, text: String(m.text), agent: m.agent || '', cancelled: false, at: clock(Date.now()) }, extra)]) }));
     scrollLogs();
+  } else if (m.type === 'hq-think') {
+    app.setState((x) => ({ cThink: thinkStep(x.cThink, m, Date.now()) }));
+    if (m.on === true || m.items) scrollLogs();
   } else if (m.type === 'hq-cancellable') {
     rt.cancellable = m.on === true && app.state.cs === 'live';
     if (rt.cancellable) { rt.cancelSince = Date.now(); clearTimeout(rt.linger); rt.linger = null; app.setState({ cCancel: true }); }
@@ -499,6 +506,22 @@ function onMessage(app, ev) {
   else if (m.type === 'hq-switch' && live) switchTo(app, APP[m.agent], m.call);
   else if (m.type === 'hq-callback' && live) callMeBack(app, APP[m.agent], m.call);
   else if (m.type === 'hq-three-way' && Array.isArray(m.agents)) app.setState({ cPanel: m.agents.map((id) => APP[id]).filter(Boolean) });
+}
+// 30 November 2026: what she's thinking and doing while he waits (hq-think): {on: true} when his turn goes in (the count
+// starts), {items} as her thinking and steps come, {took} at her first words (the count stops there), {on: false} when the
+// turn is over (the live line goes; what she thought and the time come with her answer's line, hq-chat, and stay).
+export function thinkStep(cur, m, now) {
+  if (m.on === true) return { at: now, items: [], took: null };
+  if (m.on === false) return null;
+  if (!cur) return cur;
+  if (m.items) return Object.assign({}, cur, { items: thinkingOf.items(m.items) });
+  if (typeof m.took === 'number') return Object.assign({}, cur, { took: m.took });
+  return cur;
+}
+// The count while he waits: "12s" from when his turn went in, frozen at her first words.
+export function thinkCount(t, now) {
+  if (!t) return '';
+  return thinkingOf.took(t.took != null ? t.took : Math.max(0, (now - t.at) / 1000));
 }
 // She put another agent on: this call ends as a hang-up does and the other one is called, continuing it.
 function switchTo(app, id, name) {
@@ -679,7 +702,7 @@ export const methods = {
     startAudio(); // inside the tap, before anything waits
     this.setState((x) => ({
       onCall: true, callAgent: id, confirmHang: false, muted: false, incoming: false, demo: isDemo, second: null,
-      cs: 'connecting', orb: 'connecting', cLines: [], cPanel: [], cStarted: 0, cNow: Date.now(), cMsg: '', cAgain: false, cLineDown: false,
+      cs: 'connecting', orb: 'connecting', cLines: [], cPanel: [], cStarted: 0, cNow: Date.now(), cMsg: '', cAgain: false, cLineDown: false, cThink: null,
       cCancel: false, cHold: false, cTrans: false, cUntapped: false, cAnswered: -1, cRing: null, cFree: plain, cLabel: '', cSeen: 0, cCxAsk: false,
       tour: isDemo ? -1 : x.tour,
       screen: 'call', stack: x.screen === 'call' ? x.stack : x.stack.concat([x.screen])
@@ -693,7 +716,8 @@ export const methods = {
       // a continued call starts with the earlier call's lines, then a line where this one begins
       this.api.get('api/calls/' + encodeURIComponent(o.continue)).then((data) => {
         const lines = ((data && data.lines) || []).filter((l) => l.text && l.who !== 'filler')
-          .map((l) => ({ who: l.who === 'hq' ? 'hq' : 'me', text: l.text, agent: l.agent || (data && data.agent) || '', cancelled: !!l.cancelled, old: true, at: l.at || l.time || '' }));
+          .map((l) => ({ who: l.who === 'hq' ? 'hq' : 'me', text: l.text, agent: l.agent || (data && data.agent) || '', cancelled: !!l.cancelled, old: true, at: l.at || l.time || '',
+            ...(l.who === 'hq' ? { took: l.took || '', thinking: thinkingOf.saved(l.thinking) } : {}) }));
         const div = o.handover ? named(id) + ' picked up' : (o.callback ? 'Called you back' : 'Continued now');
         this.setState({ cLines: lines.concat([{ who: 'divider', text: div, agent: '', cancelled: false }]) });
       }).catch(() => {}).then(go);
@@ -833,8 +857,15 @@ function realVals(st, ctx, D) {
     const her = byName(l.agent) || ca;
     // her line read out again with a tap (speech.js mutes him while it reads); his never
     const hear = callHooks.hearLine ? callHooks.hearLine(app, st, 'call:' + st.cStarted + ':' + i, l.text, ORDER.find((x) => AG[x] === her) || st.callAgent, her.accent) : {};
-    return Object.assign({ who: her.name, t: rich(l.text, { marks: l.who !== 'filler' }), nc: her.accent, fc: l.who === 'filler' ? '#64748b' : '#0f172a', fs: l.who === 'filler' ? '14px' : '16px', fw: '400', deco: 'none' }, hear);
+    return Object.assign({ who: her.name, t: rich(l.text, { marks: l.who !== 'filler', took: l.took || '', thought: l.thinking || null }), nc: her.accent, fc: l.who === 'filler' ? '#64748b' : '#0f172a', fs: l.who === 'filler' ? '14px' : '16px', fw: '400', deco: 'none' }, hear);
   });
+  // 30 November 2026: while she works on her answer, a quiet line at the end: the count, and her thinking small in italics
+  const think = live && st.cThink ? st.cThink : null;
+  const thinkNow = think ? thinkCount(think, Math.max(st.cNow || 0, think.at)) : '';
+  if (think) {
+    tLines.push({ who: ca.name, t: rich((think.took == null ? 'Thinking… ' : '') + thinkNow, { marks: false, think: think.items }),
+      nc: ca.accent, fc: '#64748b', fs: '14px', fw: '400', deco: 'none', thinking: true });
+  }
   // The lines that came in while what was said wasn't in view: a count on its button and the mini bar.
   const mac = ctx.device === 'mac';
   const tView = sc === 'transcript' || (sc === 'call' && mac && st.design !== 'thread');
@@ -948,7 +979,11 @@ function realVals(st, ctx, D) {
         cxAsk: st.cCxAsk && live, cxKeep: () => app.setState({ cCxAsk: false }), cxYes: () => { app.setState({ cCxAsk: false }); sendCancel(app); },
         // the microphone and where her voice plays, during the call
         sound: () => { listDevices(app); app.setState({ sheet: 'callSound' }); },
-        orbHint: st.cUntapped ? '. Tap to hear her' : '', hint
+        orbHint: st.cUntapped ? '. Tap to hear her' : '', hint,
+        // 30 November 2026: under the orb while she works (the screens without the lines beside it): the count, and
+        // her thinking small in italics, the newest at the end
+        thinkOn: !!think && !tView, thinkCount: thinkNow,
+        think: think ? think.items.map((i) => (i.k === 's' ? '· ' : '') + i.x).join('  ') : ''
       }
     }
   };

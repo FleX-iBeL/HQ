@@ -103,6 +103,11 @@ TOOLS_ON_DEMAND = _switch("HQ_TOOLS_ON_DEMAND")  # K3: connector tools loaded wh
 CHEAP_AFTER_CALL = _switch("HQ_CHEAP_AFTER_CALL")  # K4: the after-call work runs on AFTER_CALL_MODEL
 AFTER_CALL_MODEL = os.environ.get("HQ_AFTER_CALL_MODEL", "haiku")  # the CLI on this laptop (2.1.286) maps this to Haiku 4.5; it doesn't know Haiku 5.5 yet
 DOCS_SERVER = "mcp__claude_ai_Claude_Docs"
+# 30 November 2026, her thinking on the page while she works (app/thoughts.py): her session asks for it as text. One switch
+# for calls and one for the chats, both on; set one to 0 (switches.env or the environment) to stop asking for it there.
+# Off, the page still counts the seconds and shows her steps; only her thinking is left out.
+CALL_THOUGHTS = _switch("HQ_CALL_THOUGHTS")
+TEXT_THOUGHTS = _switch("HQ_TEXT_THOUGHTS")
 
 
 def light_switches() -> str:
@@ -759,7 +764,7 @@ one line each, and the cycle that keeps the log small never moves it. \
 HQ has already kept the new things you and any other agent on this call said about yourselves (H232), so add \
 every HQ/agents/*-about-herself.md that git shows as changed to the commit. Only if one is clearly missing, keep it \
 with python3 "@HQ@/app/about_self.py" add <her name> "<the fact, one short line>" (H132; it skips a repeat).
-2. The full transcript of the call is in {transcript}. Read it if you need to; don't change it. 
+2. The full transcript of the call is in {transcript}. Read it if you need to; don't change it. A line `*thinking (…): …*` is your own thinking before an answer, kept for him to read back: never something said, so never write it down as his words or yours. 
 3. Then commit and push, as CLAUDE.md says: git add only coaching/log.md, challenges.md and HQ/notes.md when they changed, the \
 about-herself lists git shows as changed, and the transcript, each by name (never -A or a dot; HQ commits its own other files, F154), then one plain command: git commit -q -m "Call {start_short}: <a short description>", then git push. \
 One line per command, no here-documents.

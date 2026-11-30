@@ -354,6 +354,11 @@ def read(f: Path | None = None, now: datetime | None = None, games: list | None 
     out["games_designed"] = designed_games(text, games) if text else []
     out["thread"] = thread(last=200)
     out["waiting"] = bool(out["thread"]) and out["thread"][-1]["from"] == "me"
+    # 30 November 2026: while her answer runs, what she's thinking and doing (app/thoughts.py), and the server's clock
+    # so the page counts the seconds right
+    import thoughts
+    out["progress"] = thoughts.read(line_dir()) if out["waiting"] else None
+    out["now"] = round(time.time(), 3)
     return out
 
 
