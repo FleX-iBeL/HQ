@@ -76,6 +76,10 @@ function blocking(it) {
   return n;
 }
 const stop = (e) => { if (e && e.stopPropagation) e.stopPropagation(); };
+// Half ticked: everything under it is ticked off (done), the item itself not yet. It never ticks itself: it
+// shows half and waits for its own tick.
+const halfTicked = (it) => it.state === 'open' && (it.sub || []).some((s) => s.state === 'done') && blocking(it) === 0;
+const half = (it) => (halfTicked(it) ? { ring: '#16a34a', fill: 'linear-gradient(90deg, #16a34a 50%, transparent 50%)' } : {});
 function shortDate(s) {
   const m = /(\d{4})-(\d\d)-(\d\d)/.exec(s || ''); if (!m) return s || '';
   return new Date(+m[1], +m[2] - 1, +m[3]).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
@@ -154,8 +158,8 @@ function realVals(st, ctx, D) {
   const rowOf = (key) => (it) => {
     const open = openMain(key, it);
     return Object.assign({ id: it.id, name: it.name, meta: metaOf(it), open, toggle: tickRow(key, it), off: held(it), op: held(it) ? 0.4 : 1,
-      tickAria: it.state === 'done' ? 'Open ' + it.name + ' again' : held(it) ? 'Finish what’s under ' + it.name + ' first' : 'Tick off ' + it.name,
-      key: (e) => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); open(); } } }, tick(it.state === 'done'));
+      tickAria: it.state === 'done' ? 'Open ' + it.name + ' again' : held(it) ? 'Finish what’s under ' + it.name + ' first' : halfTicked(it) ? 'Everything under ' + it.name + ' is done. Tick it off' : 'Tick off ' + it.name,
+      key: (e) => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); open(); } } }, tick(it.state === 'done'), half(it));
   };
   const B = listOf(d, 'bucket'), W = listOf(d, 'wish');
   const part = (l) => {
@@ -177,8 +181,8 @@ function realVals(st, ctx, D) {
     const tap = wait ? open : toggle;
     return Object.assign({ id: it.id, name: it.name, meta: groMeta(it), toggle, tap, off: wait, op: wait ? 0.4 : 1,
       open: (e) => { stop(e); open(); },
-      tickAria: wait ? 'Tick off what’s under ' + it.name + ' first' : 'Tick off ' + it.name,
-      key: (e) => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); tap(e); } } }, tick(false));
+      tickAria: wait ? 'Tick off what’s under ' + it.name + ' first' : halfTicked(it) ? 'Everything under ' + it.name + ' is ticked off. Tick it off' : 'Tick off ' + it.name,
+      key: (e) => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); tap(e); } } }, tick(false), half(it));
   });
   const groTicked = gOff.map((it) => {
     const n = (it.totals || {}).subs || 0;
@@ -220,7 +224,7 @@ function realVals(st, ctx, D) {
   const linkRows = (it ? it.links || [] : []).map((u, i) => ({ t: u.replace(/^https?:\/\/(www\.)?/, ''), href: u, remove: () => send(app, { do: 'unlink', item: it.id, url: String(i + 1) }) }));
   const gro = key === 'groceries';
   const subs = subsShown.map((s) => Object.assign({ id: s.id, name: s.name, meta: gro ? groMeta(s) : metaOf(s), off: held(s), op: held(s) ? 0.4 : 1,
-    toggle: () => { if (!held(s)) send(app, { do: s.state === 'open' ? 'done' : 'open', item: s.id }, (x) => patchItem(x, key, s.id, (y) => { y.state = y.state === 'open' ? 'done' : 'open'; })); } }, tick(s.state !== 'open')));
+    toggle: () => { if (!held(s)) send(app, { do: s.state === 'open' ? 'done' : 'open', item: s.id }, (x) => patchItem(x, key, s.id, (y) => { y.state = y.state === 'open' ? 'done' : 'open'; })); } }, tick(s.state !== 'open'), half(s)));
   const openSub = (e) => {
     const id = e && e.currentTarget && e.currentTarget.dataset ? e.currentTarget.dataset.id : '';
     if (!id || !it) return;

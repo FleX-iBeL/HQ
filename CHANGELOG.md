@@ -4,6 +4,7 @@ What was added and changed in each version of HQ, newest first. The small grey v
 
 ## Coming next
 
+- An item with everything under it ticked off shows half ticked (its circle half filled) on the groceries, the bucketlist and the wishlist. It never ticks itself: you tick it off when you're done with it, or ask for it.
 - You can talk instead of typing in every chat: tap the microphone next to Send, talk, and tap it again (or hold it while you talk and let go). What you said lands in the box after anything you already typed, and nothing goes until you press Send, so you can fix a word first. It gives the same little buzz and low sound as holding Mute on a call.
 - Tap one of their texts to hear it in her own voice, the one you picked for her in Settings. Tap it again to stop, or tap another one. Her lines in a past call play again the same way. Your own texts aren't read out, and nothing plays or listens while you're on a call.
 - A to-do item can say how long it takes. Type it on the item in minutes or hours (45, 1.5h, 1h30, 2 hours), or tell Donna; she can put one in too, and tells you when she does. Your time is the one that counts, and you can change it or take it off. An item without a time shows Not timed yet.
