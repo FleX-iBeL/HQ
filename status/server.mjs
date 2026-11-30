@@ -17,6 +17,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { gzipSync } from 'node:zlib';
 import { parseRoadmap as parseRoadmapRaw } from './parse.mjs';
+import { peerProgress } from './peerprogress.mjs';
 import { FOLDER, ROADMAP } from './paths.mjs';
 
 // The planning file is over a megabyte: parsed once per change of the file, the same text gives the same result.
@@ -475,6 +476,15 @@ async function progressOf(dir) {
     return null;
   }
 }
+// The progress the page gets for a line, with the clock its times are in: this HQ's own running reply, else (on the backup
+// of a pair, while his newest text waits for her answer) the main's, where the backup hands the answer (peerprogress.mjs).
+async function lineProgress(dir, line, messages) {
+  const here = { progress: await progressOf(dir), now: Date.now() / 1000 };
+  if (here.progress) return here;
+  const last = messages.filter((m) => !m.quiet).slice(-1)[0];
+  if (!last || last.from !== 'me') return here;
+  return (await peerProgress(process.env.HQ_ROLE_READ || SUPPORT, line)) ?? here;
+}
 async function directRoute(path0, req, res) {
   const json = (code, data) => res.writeHead(code, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }).end(JSON.stringify(data));
   const team = new URL(req.url ?? '/', 'http://x').searchParams.get('line') === 'team';
@@ -482,15 +492,15 @@ async function directRoute(path0, req, res) {
     if (!teamInfo || !teamInfo.key) teamInfo = (await agentInfo(['info', '--team'])) || teamInfo;
     // without Moneypenny the tool gives Donna: then her line is Donna's, as before
     const own = teamInfo && teamInfo.id !== (directInfo?.id ?? 'donna');
-    return json(200, { agent: teamInfo, line: own ? 'team' : 'direct', messages: await directThread(own ? TEAM_DIR : DIRECT_DIR),
-      progress: await progressOf(own ? TEAM_DIR : DIRECT_DIR), now: Date.now() / 1000 });
+    const messages = await directThread(own ? TEAM_DIR : DIRECT_DIR);
+    return json(200, { agent: teamInfo, line: own ? 'team' : 'direct', messages, ...(await lineProgress(own ? TEAM_DIR : DIRECT_DIR, own ? 'team' : 'direct', messages)) });
   }
   if (path0 === '/direct/key' && BESIDE) return json(200, { key: '', beside: true });
   if (path0 === '/direct.json' || path0 === '/direct/key') {
     if (!directInfo || !directInfo.key) directInfo = (await agentInfo(['info'])) || directInfo;
     if (path0 === '/direct/key') return json(directInfo ? 200 : 500, { key: directInfo?.key ?? '' });
-    return json(200, { agent: directInfo, line: 'direct', beside: BESIDE, messages: await directThread(),
-      progress: await progressOf(DIRECT_DIR), now: Date.now() / 1000 });
+    const messages = await directThread();
+    return json(200, { agent: directInfo, line: 'direct', beside: BESIDE, messages, ...(await lineProgress(DIRECT_DIR, 'direct', messages)) });
   }
   if (req.method !== 'POST' || req.headers['x-hq'] !== 'direct') return res.writeHead(403).end('Only the HQ page can text her');
   let body = {};
@@ -725,6 +735,13 @@ const server = createServer(async (req, res) => {
   }
   if ((req.url ?? '/').split('?')[0] === '/routines.json') {
     sendBody(req, res, 200, 'application/json; charset=utf-8', JSON.stringify(await routines()));
+    return;
+  }
+  // 30 November 2026: a line's running reply, for the backup's page (peerprogress.mjs): only this HQ's own, never asked on.
+  if ((req.url ?? '/').split('?')[0] === '/progress.json') {
+    const team = new URL(req.url, 'http://x').searchParams.get('line') === 'team';
+    const body = JSON.stringify({ progress: await progressOf(team ? TEAM_DIR : DIRECT_DIR), now: Date.now() / 1000 });
+    res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }).end(body);
     return;
   }
   if ((req.url ?? '/').split('?')[0] === '/usage.json') {

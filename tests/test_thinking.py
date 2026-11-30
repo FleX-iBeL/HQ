@@ -68,6 +68,10 @@ need(stat.S_IMODE(f.stat().st_mode) == 0o600, "only this user can read it")
 got = thoughts.read(line)
 need(got and got["items"] and got["items"][0]["x"] == "Thinking about the list" and abs(got["since"] - p.since) < 0.01,
      "the page gets her thinking and when his text went in")
+p2 = thoughts.Progress(line, since=time.time())
+for w in ("A", "B", "C"):
+    p2.thought(w)
+need(thoughts.read(line)["items"][0]["x"] == "ABC", "every piece of her thinking is written as it comes, none held back")
 p.clear()
 need(not f.exists() and thoughts.read(line) is None, "cleared, it's gone")
 thoughts.write(f, {"pid": 999999, "since": 1, "at": time.time(), "items": [{"k": "t", "x": "left over"}]})
@@ -169,6 +173,12 @@ import thread_search  # noqa: E402
 need(not thread_search.search(["Checking"], line), "the search of old texts doesn't find her thinking")
 
 # ---------------------------------------------------------------- the page's side
+if node:
+    r = subprocess.run([node, str(_kit.HQ / "tests" / "web" / "peerprogress.test.mjs")], capture_output=True, text=True, timeout=60, cwd=str(_kit.HQ))
+    for ln in r.stdout.strip().splitlines():
+        if ln.startswith(("ok   ", "FAIL ")):
+            need(ln.startswith("ok"), "the backup asks the main: " + ln[5:])
+    need(r.returncode == 0, "the backup's checks ended well")
 if node:
     r = subprocess.run([node, str(_kit.HQ / "tests" / "web" / "thinking.test.mjs")], capture_output=True, text=True, timeout=120, cwd=str(_kit.HQ))
     for ln in r.stdout.strip().splitlines():

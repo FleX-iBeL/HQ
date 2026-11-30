@@ -38,7 +38,6 @@ PROGRESS_DIR = ROOT / "scratch" / "progress"
 KEEP = 4
 PIECE_MAX = 280
 STALE_S = 20 * 60  # a progress file this old (no reply runs that long) is left over: ignored and removed
-WRITE_EVERY_S = 0.4  # at most this often to the progress file while thinking streams in
 
 # The call's hidden marks (config.HANGUP_MARK, CALLBACK_MARK, and the switch and three-way marks, agents.SWITCH_MARK and
 # THREE_WAY_MARK: "[[...]]"), taken out of anything shown, also a mark only half written so far.
@@ -190,7 +189,9 @@ def progress_file(line_dir: Path | str) -> Path:
 
 class Progress:
     """The progress file of one running reply. since: when his text went in (the thread's time), so the page counts from
-    there. Written at most every WRITE_EVERY_S; clear() removes it (called once her answer is written, and on the way out)."""
+    there. Written on every piece that comes in, at once (a small file): her thinking comes from Claude in bursts every few
+    seconds, and a write held back to space them out left a burst's end unseen until the next burst, measured 30 November
+    2026 at up to 4.6 s late. clear() removes it (called once her answer is written, and on the way out)."""
 
     def __init__(self, line_dir: Path | str, since: float, *, on: bool = True):
         self.path = progress_file(line_dir)
@@ -219,8 +220,6 @@ class Progress:
         if not self.on:
             return
         now = time.time()
-        if not force and now - self._at < WRITE_EVERY_S:
-            return
         self._at = now
         write(self.path, {"pid": os.getpid(), "since": self.since, "at": now, "items": self.stream.shown()})
 
