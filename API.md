@@ -202,6 +202,30 @@ Updates (on the call line itself):
 
 Pepper's coaching line is `/api/coaching` (`thread`, and `{"send": …}`).
 
+### Talking and listening outside a call
+
+A recorded clip becomes text with the calls' own listener (the same engine, model, word list and filter), and a text is
+read out in an agent's own voice from the calls (Kokoro). `app/speech.py`. Neither changes anything of his.
+
+| Method, path | Header | Body | Answer |
+|---|---|---|---|
+| POST `/api/hear` | `x-hq: speech` | the recording itself as the raw body, `Content-Type` its type: `audio/mp4` (AAC, Safari and the Mac app), `audio/webm` (Opus) or `audio/wav`; at most 25 MB | `{"ok": true, "text": "Your appointment moved to Thursday at 10."}` (`""` when nothing was heard). 400 when it isn't a recording that can be read, 413 over 25 MB, 500 when the listener failed |
+| POST `/api/say` | `x-hq: speech` | `{"text": "…", "agent": "donna", "voice": "af_bella"}`; `voice` is optional (her voice from Settings, kept on the device as for a call; one of `config.VOICES`, else hers); the text at most 4000 characters | the whole reading as `audio/wav` (mono, 16-bit, 24 kHz). 400 for no text, a text over the cap or nothing to say once cleaned, 404 for an unknown agent, 500 when the voice failed |
+
+The text is read out the way a call speaks: the call's marks, bold and list marks and web addresses are left out. A
+reading is kept in `scratch/speech/<voice>/`, so the same text in the same voice comes back at once. One reading at a
+time (with the fillers' recordings), and one clip heard at a time (with the calls' pieces of speech).
+
+`api.js` sends and reads JSON only, so neither goes through `app.api` as it is. From the page:
+
+```js
+const r = await fetch('api/hear', { method: 'POST', cache: 'no-store',
+  headers: { 'content-type': blob.type, 'x-hq': 'speech' }, body: blob });   // r.json(): {ok, text} or {error}
+const s = await fetch('api/say', { method: 'POST', cache: 'no-store',
+  headers: { 'content-type': 'application/json', 'x-hq': 'speech' }, body: JSON.stringify({ text, agent, voice }) });
+const url = URL.createObjectURL(await s.blob());                             // when s.ok; else (await s.json()).error
+```
+
 ## Settings
 
 | Method, path | Header | Body | Answer |

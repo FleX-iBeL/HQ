@@ -729,6 +729,19 @@ if __name__ == "__main__":
         out = _travel.set_here(ask.get("lat"), ask.get("lon")) if isinstance(ask, dict) else {"ok": False}
         return JSONResponse(out, status_code=200 if out["ok"] else 400, headers=_NO_CACHE)
 
+    # Talking and listening in the texts, outside a call (app/speech.py): a recorded clip to text with the calls' own
+    # listener, and a text read out in her own voice. Only from the page itself (x-hq: speech); the guard and the caps
+    # are in speech.py's routes, so the tests can reach them.
+    import speech as _speech
+
+    @app.post("/api/hear", include_in_schema=False)
+    async def speech_hear(request: Request):
+        return await _speech.hear_route(request)
+
+    @app.post("/api/say", include_in_schema=False)
+    async def speech_say(request: Request):
+        return await _speech.say_route(request)
+
     # H124: the bell. A tap in the appointment asks Donna to ping him when it starts (or not any more). Only HQ's own
     # list changes (routine/pings.py); Google Calendar is never written. Only from the page itself (x-hq: calendar).
     @app.post("/api/calendar/ping", include_in_schema=False)
