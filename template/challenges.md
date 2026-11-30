@@ -60,11 +60,6 @@ Urgent: if nothing changes when it doesn't happen, it's not urgent.
 | Challenge | Done (date, time) | Notes |
 |---|---|---|
 
-## Groceries
-
-| Item | How often | Last bought | Notes |
-|---|---|---|---|
-
 ## Details in my own words
 
 ## Log

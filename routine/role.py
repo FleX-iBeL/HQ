@@ -82,7 +82,7 @@ WRITES = {"jobs": {"mail-on", "mail-off", "mail-fast", "mail-hourly"},  # the ma
           "todo": {"add", "done", "letgo", "move", "tick", "untick", "order", "rename", "undo", "plan", "unplan", "repeat", "time"},
           "pings": {"appt", "remind", "remind-every", "remind-stop", "cancel", "note", "note-clear", "watch", "unwatch", "out", "out-stop", "nudge", "nudge-done", "nudge-later", "call", "call-cancel", "answered"},
           "games": {"new", "spec", "tick", "count", "note", "diary", "week", "debrief", "undo"},
-          "lists": {"add", "set", "link", "unlink", "done", "open", "drop", "delete", "move", "under", "import-wish", "undo"},  # the bucketlist and the wishlist
+          "lists": {"add", "set", "link", "unlink", "done", "open", "drop", "delete", "move", "under", "tick", "untick", "import-wish", "import-groceries", "undo"},  # the bucketlist, the wishlist, the groceries
           "coaching": {"done", "later"},
           "handover": {"edit", "put"},  # put: a whole small file, with one-way sync
           "set_status": {"set"},  # the status block from a call on the backup

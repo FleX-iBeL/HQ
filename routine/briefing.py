@@ -170,10 +170,32 @@ def todo_part(folder: Path | None = None, short: bool = False) -> str:
             out.append(f"{names[lst['kind']]}: {len(items)}")
             continue
         out.append(f"{names[lst['kind']]} ({len(items)}):\n" + "\n".join(lines[:SHORT_MOST if short else ITEMS_MOST]))
+    gro = _groceries((folder or FOLDER) / "HQ" / "lists.json")  # since 30 November 2026 kept with the lists
+    if gro and not any(l["kind"] == "groceries" for l in d.get("lists", [])):
+        n += len(gro)
+        out.append(f"the groceries: {len(gro)}" if short else
+                   f"the groceries ({len(gro)}; a recipe's open ingredients under it):\n" + "\n".join(gro[:ITEMS_MOST]))
     head = (f"The to-do list, {n} open items, one line each (an item's own words and details: python3 "
             f"\"{HERE.parent / 'app' / 'todo.py'}\" show \"a few words of its name\"; the done and let-go items are in "
             f"challenges.md and challenges-archive.md):")
     return head + "\n\n" + "\n\n".join(out)
+
+
+def _groceries(p: Path) -> list[str]:
+    """The groceries still to get, from the lists (lists.py): the open ones, with what's open under a recipe."""
+    try:
+        items = json.loads(p.read_text(encoding="utf8")).get("lists", {}).get("groceries") or []
+    except (OSError, ValueError, AttributeError):
+        return []
+    out = []
+
+    def go(xs, depth):
+        for x in xs:
+            if x.get("state") == "open":
+                out.append("  " * depth + f"- {x.get('name', '')}")
+                go(x.get("sub") or [], depth + 1)
+    go(items, 0)
+    return out
 
 
 def nudges_part() -> str:

@@ -8,7 +8,16 @@ improve wishlist. i want just like the bucketlist subitems added as an option an
 From his notes of the day before: "(and scoring based on life vision)" and "Met subtasks, time, goals and money
 cost(price) need to spend on it".
 
-One engine, two lists (`bucket` and `wish`), kept in the workspace's HQ/lists.json (or HQ_LISTS); a fresh install has
+Since 30 November 2026 the groceries live here too, as a third list (`groceries`), in their words: "i want in
+groceries i can have subtasks just like the other two lists, so i can add a recipe for example and then automatically it
+has all the subitems and i can tap them off one by one". A grocery is ticked off (done) and brought back (open) instead
+of being added twice; bringing one back brings everything under it back too. An old groceries table in the to-do file
+(open and ticked off) moves over by itself, whole, and the to-do file keeps one line saying where they went.
+
+On every list an item with sub-items can only be done (ticked off) once everything under it is done or let go; opening
+something under a done item opens that item again too.
+
+One engine, three lists (`bucket`, `wish` and `groceries`), kept in the workspace's HQ/lists.json (or HQ_LISTS); a fresh install has
 none. Nothing of anyone's own lists is ever in HQ. An item:
 
     name     what it is
@@ -20,26 +29,32 @@ none. Nothing of anyone's own lists is ever in HQ. An item:
     score    1 to 5: how much it brings the life they're building closer, with `why`
     notes    free text
     state    open, done, or dropped (let go)
+    often    groceries: how often it's bought (from the old table)
+    bought   groceries: the day it was last ticked off
     sub      its sub-items, each one an item like this, as deep as wanted
 
 An item's totals add up itself and everything under it that isn't dropped: money once, per month and per year, what
 of the one-off money is still to spend (the open ones), the hours, and how many sub-items are done.
 
-    python3 app/lists.py [bucket|wish]             the lists in a few lines, to say out loud
+    python3 app/lists.py [bucket|wish|groceries]   the lists in a few lines, to say out loud
     python3 app/lists.py json                      everything the app gets (JSON)
     python3 app/lists.py show ITEM                 one item with everything under it
-    python3 app/lists.py add "NAME" [--list bucket|wish] [--under ITEM] [--kind K] [--price N] [--every once|month|year]
+    python3 app/lists.py add "NAME" [--list bucket|wish|groceries] [--under ITEM] [--kind K] [--price N] [--every once|month|year]
                                    [--link URL] [--goal WHEN] [--hours N] [--score N] [--why TEXT] [--notes TEXT]
     python3 app/lists.py set ITEM FIELD VALUE      name, kind, price, every, by, hours, score, why, notes ("" clears it)
     python3 app/lists.py link ITEM URL             add a link;  unlink ITEM URL|N  takes one off
     python3 app/lists.py done ITEM | open ITEM | drop ITEM      done, open again, let go
+    python3 app/lists.py tick ITEM | untick ITEM   groceries: ticked off; back on the list, with everything under it
     python3 app/lists.py delete ITEM               gone, with everything under it (undo brings it back)
     python3 app/lists.py move ITEM up|down|top|bottom           its place among its neighbours
     python3 app/lists.py under ITEM PARENT|top     make it a sub-item of PARENT, or a main item again
     python3 app/lists.py import-wish               move an old wishlist table in the to-do file over (HQ does it by itself)
+    python3 app/lists.py import-groceries          the same for the old groceries tables
     python3 app/lists.py undo                      puts back the last change made here, if nothing changed since
 
-ITEM is an item's id (L12) or a few words of its name; --list says which list when the words fit both. Every change
+ITEM is an item's id (L12) or a few words of its name; --list says which list when the words fit more than one. On
+the groceries several at once (one per line, or with commas) give one item each, and one already there isn't added
+twice: an open one stays, a ticked-off one comes back. Every change
 takes --by "<who>" (the time goal is --goal on add, and the field `by` or `goal` on set).
 """
 from __future__ import annotations
@@ -58,10 +73,12 @@ sys.path.insert(0, str(ROOT / "routine"))
 import hqlock  # noqa: E402  one lock across processes, unique temp files
 
 FILE = "HQ/lists.json"  # in the workspace
-LISTS = {"bucket": "Bucketlist", "wish": "Wishlist"}
+LISTS = {"bucket": "Bucketlist", "wish": "Wishlist", "groceries": "Groceries"}
+GRO = "groceries"
 KINDS = ("experience", "product", "service")
 EVERY = ("once", "month", "year")
-WRITES = ("add", "set", "link", "unlink", "done", "open", "drop", "delete", "move", "under", "import-wish", "undo")
+WRITES = ("add", "set", "link", "unlink", "done", "open", "drop", "delete", "move", "under", "tick", "untick", "import-wish",
+          "import-groceries", "undo")
 FIELDS = ("name", "kind", "price", "every", "by", "hours", "score", "why", "notes")
 KEEP_LOG = 300
 _lock = hqlock.For(lambda: path())
@@ -93,9 +110,9 @@ def _empty() -> dict:
     return {"lists": {k: [] for k in LISTS}, "seq": 0, "log": []}
 
 
-def _load() -> dict:
+def _load(p: Path | None = None) -> dict:
     try:
-        d = json.loads(path().read_text(encoding="utf8"))
+        d = json.loads((p or path()).read_text(encoding="utf8"))
     except FileNotFoundError:
         return _empty()
     except ValueError:
@@ -266,7 +283,7 @@ def totals(it: dict) -> dict:
 
 def view(it: dict) -> dict:
     v = {k: it.get(k) for k in ("id", "name", "kind", "price", "every", "links", "by", "hours", "score", "why", "notes",
-                                "state", "added", "done")}
+                                "state", "added", "done", "often", "bought")}
     v["links"] = list(it.get("links") or [])
     v["sub"] = [view(s) for s in it.get("sub") or []]
     v["totals"] = totals(it)
@@ -297,7 +314,7 @@ def _find(d: dict, ref: str, lst: str = "") -> tuple[dict, dict | None, list, st
     hits = []
     for key in keys:
         if key not in LISTS:
-            raise KeyError(f"There's no list {key!r}; the lists are bucket and wish.")
+            raise KeyError(f"There's no list {key!r}; the lists are bucket, wish and groceries.")
         for it, parent, sibs, _ in _walk(d["lists"][key]):
             if it["id"].lower() == ref.lower():
                 return it, parent, sibs, key
@@ -341,17 +358,114 @@ def _change(fn):
     return run
 
 
+# ---- the tick rule: an item with sub-items is done only when everything under it is -------------------------------
+
+def _blocking(it: dict) -> list[dict]:
+    """What under an item is still open, so it can't be done (ticked off) yet. Let-go ones don't count."""
+    out = []
+    for s in it.get("sub") or []:
+        if s.get("state") == "open":
+            out.append(s)
+        elif s.get("state") == "done":
+            out += _blocking(s)  # a done one with something open under it (from before the rule)
+    return out
+
+
+def _above(d: dict, key: str, it: dict) -> list[dict]:
+    """The items above this one, from the main item down to its parent."""
+    def go(items, trail):
+        for x in items:
+            if x is it:
+                return trail
+            got = go(x.get("sub") or [], trail + [x])
+            if got is not None:
+                return got
+        return None
+    return go(d["lists"][key], []) or []
+
+
+def _open_above(d: dict, key: str, it: dict, also: bool = False) -> list[str]:
+    """Something under a done item is open again: that item (and a done one above it) is open again too, so a done
+    item never holds an open one. With also, the item itself counts as one above."""
+    names = []
+    for x in _above(d, key, it) + ([it] if also else []):
+        if x.get("state") == "done":
+            x["state"] = "open"
+            x.pop("done", None)
+            names.append(x["name"])
+    return names
+
+
+def _open_under(it: dict) -> int:
+    """Groceries: a recipe brought back brings back everything ticked off under it."""
+    n = 0
+    for x, *_ in _walk(it.get("sub") or []):
+        if x.get("state") == "done":
+            x["state"] = "open"
+            x.pop("done", None)
+            n += 1
+    return n
+
+
+def _too(names: list[str]) -> str:
+    if not names:
+        return ""
+    return " " + " and ".join(names) + (" is" if len(names) == 1 else " are") + " open again too, since something under it is."
+
+
+def _add_groceries(d, text: str, parent: dict | None, who: str, vals: dict) -> str:
+    """Several at once give one each. One already there isn't added twice: an open one stays, a ticked-off one (or a
+    let-go one) comes back with everything under it. Looked for among its neighbours: the main groceries, or what's
+    already under the same recipe."""
+    import todo
+    names = [_clean("name", n) for n in todo.split_items(text, "groceries")]
+    if not names:
+        raise ValueError("An item needs a name.")
+    sibs = parent.setdefault("sub", []) if parent is not None else d["lists"][GRO]
+    added, back, had = [], [], []
+    for n in names:
+        hit = next((x for x in sibs if x["name"].strip().lower() == n.lower()), None)
+        if hit is not None and hit.get("state") == "open":
+            had.append(hit["name"])
+            continue
+        if hit is not None:
+            hit["state"] = "open"
+            hit.pop("done", None)
+            _open_under(hit)
+            if parent is None:  # back on the list at its end, as the old ticked-off list did
+                sibs.remove(hit)
+                sibs.append(hit)
+            back.append(hit["name"])
+            continue
+        it = _new(d, n, **vals)
+        sibs.append(it)
+        added.append(it["name"])
+    up = _open_above(d, GRO, parent, also=True) if parent is not None and (added or back) else []
+    where = f"under {parent['name']}" if parent is not None else "the groceries"
+    bits = ([f"added {', '.join(added)}"] if added else []) + ([f"back on: {', '.join(back)}"] if back else [])
+    if not bits:
+        return f"Already on {where}: {', '.join(had)}."
+    what = "; ".join(bits)
+    _log(d, f"{what} ({where})", who)
+    return (f"{what[0].upper()}{what[1:]} ({where})." + (f" Already there: {', '.join(had)}." if had else "") + _too(up))
+
+
 @_change
 def add(d, name: str, lst: str = "", under: str = "", who: str = "", **vals) -> str:
     if under:
         parent, _, _, key = _find(d, under, lst)
+        if key == GRO:
+            return _add_groceries(d, name, parent, who, vals)
         it = _new(d, name, **vals)
         parent.setdefault("sub", []).append(it)
+        up = _open_above(d, key, parent, also=True)
         _log(d, f"added {it['name']} under {parent['name']} ({LISTS[key]})", who)
-        return f"Added {it['name']} under {parent['name']}, on the {LISTS[key].lower()}."
+        return f"Added {it['name']} under {parent['name']}, on the {LISTS[key].lower()}." + _too(up)
     key = lst or "bucket"
     if key not in LISTS:
-        raise KeyError(f"There's no list {key!r}; the lists are bucket and wish.")
+        raise KeyError(f"There's no list {key!r}; the lists are bucket, wish and groceries.")
+    if key == GRO:
+        return _add_groceries(d, name, None, who, vals)
     it = _new(d, name, **vals)
     d["lists"][key].append(it)
     _log(d, f"added {it['name']} ({LISTS[key]})", who)
@@ -401,16 +515,35 @@ def _state(new: str, word: str):
     @_change
     def go(d, ref: str, lst: str = "", by: str = "") -> str:
         it, _, _, key = _find(d, ref, lst)
-        it["state"] = new
+        gro = key == GRO
         if new == "done":
+            left = _blocking(it)
+            if left:  # the rule: only once everything under it is done (let go doesn't hold it up)
+                n, names = len(left), ", ".join(x["name"] for x in left[:5]) + (", …" if len(left) > 5 else "")
+                raise ValueError(f"{it['name']} can't be {'ticked off' if gro else 'done'} yet: {n} thing{'s' if n != 1 else ''} "
+                                 f"under it {'are' if n != 1 else 'is'} still open ({names}). "
+                                 + ("Tick those off first." if gro else "Those need to be done or let go first."))
+            it["state"] = "done"
             it["done"] = _today()
-        else:
-            it.pop("done", None)
-        _log(d, f"{it['name']}: {word}", by)
-        if new == "done":
-            left = [s for s in it.get("sub") or [] if s.get("state") == "open"]
-            return f"{it['name']}: done." + (f" {len(left)} sub-item{'s' if len(left) != 1 else ''} under it still open." if left else "")
-        return f"{it['name']}: {word}."
+            if gro:
+                it["bought"] = _today()  # the old Last bought
+            _log(d, f"{it['name']}: {'ticked off' if gro else word}", by)
+            return f"{it['name']}: {'ticked off' if gro else 'done'}."
+        was = it.get("state")
+        it["state"] = new
+        it.pop("done", None)
+        under_ = _open_under(it) if gro and new == "open" else 0
+        up = _open_above(d, key, it) if new == "open" else []
+        if gro and new == "open" and was != "open" and it in d["lists"][GRO]:  # back at the end, as before
+            d["lists"][GRO].remove(it)
+            d["lists"][GRO].append(it)
+        if gro and new == "open" and was == "open" and not under_ and not up:
+            return f"{it['name']} is already on the groceries."
+        said = f"{it['name']}: back on the groceries" if gro and new == "open" else f"{it['name']}: {word}"
+        if under_:
+            said += f", with the {under_} under it"
+        _log(d, said, by)
+        return said + "." + _too(up)
     return go
 
 
@@ -457,8 +590,9 @@ def under(d, ref: str, parent_ref: str, lst: str = "", by: str = "") -> str:
         raise ValueError("An item can't go under itself.")
     sibs.remove(it)
     parent.setdefault("sub", []).append(it)
+    up = _open_above(d, pkey, parent, also=True) if it.get("state") == "open" or _blocking(it) else []
     _log(d, f"{it['name']}: now under {parent['name']}", by)
-    return f"{it['name']}: now under {parent['name']}" + (f", on the {LISTS[pkey].lower()}." if pkey != key else ".")
+    return f"{it['name']}: now under {parent['name']}" + (f", on the {LISTS[pkey].lower()}." if pkey != key else ".") + _too(up)
 
 
 _URL = re.compile(r"\[([^\]]*)\]\((https?://[^)\s]+)\)|(https?://[^\s)|]+)")
@@ -525,25 +659,114 @@ def import_wish(by: str = "") -> dict:
     return r
 
 
+def _safety_copy(*files: Path) -> None:
+    """A copy of each file as it was, before a move out of the to-do file, kept next to the undo (never synced)."""
+    try:
+        at = Path(os.environ.get("HQ_LISTS_SAFETY") or _undo_file().parent / "lists-moves")
+        at.mkdir(parents=True, exist_ok=True)
+        stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+        for f in files:
+            if f.exists():
+                (at / f"{stamp}-{f.name}").write_text(f.read_text(encoding="utf8"), encoding="utf8")
+    except OSError:
+        pass
+
+
+def _merge_groceries(d: dict, rows: list[dict]) -> tuple[int, int]:
+    """The old rows onto the groceries, in their order (the open ones, then the ticked-off ones), each with all it had:
+    its name, how often, last bought, its notes, and every other column in its notes. One already there by its name is
+    only filled in, never twice, and keeps how it is now."""
+    made = filled = 0
+    have = {x["name"].strip().lower(): x for x in d["lists"][GRO]}
+    for r in rows:
+        name = _clean("name", r.get("title") or "Grocery")
+        notes = "\n".join(x for x in [str(r.get("notes") or "").strip()]
+                          + [f"{str(k).strip().capitalize()}: {str(v).strip()}" for k, v in r.get("fields") or [] if str(v).strip()] if x)
+        often, bought = str(r.get("often") or "").strip(), str(r.get("bought") or "").strip()
+        it = have.get(name.lower())
+        if it is None:
+            it = _new(d, name)
+            if notes:
+                it["notes"] = notes[:6000]
+            if often:
+                it["often"] = often
+            if bought:
+                it["bought"] = bought
+            if r.get("ticked"):
+                it["state"] = "done"
+                it["done"] = bought[:10] if re.fullmatch(r"\d{4}-\d{2}-\d{2}.*", bought) else _today()
+            d["lists"][GRO].append(it)
+            have[name.lower()] = it
+            made += 1
+            continue
+        more = [x for x in notes.splitlines() if x and x not in (it.get("notes") or "")]
+        if more or (often and not it.get("often")) or (bought and not it.get("bought")):
+            if more:
+                it["notes"] = "\n".join([it.get("notes") or ""] + more).strip()[:6000]
+            if often and not it.get("often"):
+                it["often"] = often
+            if bought and not it.get("bought"):
+                it["bought"] = bought
+            filled += 1
+    return made, filled
+
+
+def import_groceries(by: str = "") -> dict:
+    """Every grocery in the to-do file's old groceries tables (the list and its ticked-off list) moved to the
+    groceries here, with all each one had and in its order, the ticked-off ones ticked off; then the old tables taken
+    out of the file, with one line saying where they are now. Safe to run again: one already here is only filled in.
+    The lists are written first and the old tables only taken out once every row on them is here, so a row added in
+    between stays in the file for the next look. A copy of both files from before is kept. Not undone from the lists."""
+    import todo
+    with _lock:
+        rows = todo.grocery_rows()
+        if rows is None:
+            return {"ok": True, "said": "Nothing to move: the groceries are already here."}
+        _safety_copy(todo.path(), path())
+        before = _raw()
+        d = _load()
+        made, filled = _merge_groceries(d, rows)
+        d.setdefault("moved", {}).setdefault(GRO, _today())
+        n = len(rows)
+        _log(d, f"the groceries moved over from the to-do list: {made} new, {filled} filled in; the old tables are gone", by)
+        _save(d, before)
+        names = {_clean("name", r.get("title") or "Grocery").lower() for r in rows}
+    took = todo.take_groceries(by=by, expect=names)
+    try:
+        _undo_file().unlink(missing_ok=True)
+    except OSError:
+        pass
+    ticked = sum(1 for r in rows if r.get("ticked"))
+    said = (f"Moved {n} grocer{'ies' if n != 1 else 'y'} over from the to-do list ({ticked} of them ticked off), with "
+            f"everything each one had" + (f" ({made} new, {filled} filled in)" if filled else "") + ".")
+    return {"ok": True, "said": said + (" The old tables are gone: the groceries here replace them." if took >= 0 else
+                                        " Something was added to the old table meanwhile, so it stays until the next look.")}
+
+
 _settle_tried = 0.0
 
 
 def settle(by: str = "HQ") -> None:
-    """An old wishlist table still in the to-do file is moved over by itself, the first time anything looks at the
-    lists. On the backup the main does it (asked at most once every two minutes)."""
+    """An old wishlist table or old groceries tables still in the to-do file are moved over by themselves, the first
+    time anything looks at the lists. On the backup the main does it (asked at most once every two minutes)."""
     global _settle_tried
     try:
         import todo
-        if not todo.has_wish_table():
+        wish, gro = todo.has_wish_table(), todo.has_grocery_table()
+        if not (wish or gro):
             return
         if not os.environ.get("HQ_ROLE_HERE"):
             import role
             if role.is_backup():
                 if time.time() - _settle_tried > 120:
                     _settle_tried = time.time()
-                    role.hand("lists", ["import-wish", "--by", by], keep=False)
+                    for cmd in (["import-wish"] if wish else []) + (["import-groceries"] if gro else []):
+                        role.hand("lists", [cmd, "--by", by], keep=False)
                 return
-        import_wish(by=by)
+        if wish:
+            import_wish(by=by)
+        if gro:
+            import_groceries(by=by)
     except Exception:
         pass  # a look at the lists never fails on this; the next look tries again
 
@@ -567,7 +790,7 @@ def undo() -> dict:
 
 # ---- to say out loud -----------------------------------------------------------------------------------------
 
-def line(v: dict, depth: int = 0) -> str:
+def line(v: dict, depth: int = 0, gro: bool = False) -> str:
     t = v["totals"]
     bits = [money_line(t)]
     if t["hours"]:
@@ -575,7 +798,7 @@ def line(v: dict, depth: int = 0) -> str:
     if v.get("by"):
         bits.append(f"by {v['by']}")
     if t["subs"]:
-        bits.append(f"{t['subs_done']} of {t['subs']} under it done")
+        bits.append(f"{t['subs_done']} of {t['subs']} under it {'ticked off' if gro else 'done'}")
     if v.get("score"):
         bits.append(f"score {v['score']}")
     mark = {"done": "✓ ", "dropped": "✗ "}.get(v["state"], "")
@@ -595,13 +818,26 @@ def summary(which: str = "") -> str:
         if not l["items"]:
             out.append(f"{l['name']}: nothing on it yet.")
             continue
+        if l["key"] == GRO:  # what's left under a recipe too; the ticked-off ones as a count
+            out.append(f"{l['name']}: {len(live)} on it.")
+
+            def under_(items, depth):
+                for i in items:
+                    if i["state"] == "open":
+                        out.append(line(i, depth, True))
+                        under_(i["sub"], depth + 1)
+            under_(live, 0)
+            off = len(l["items"]) - len(live)
+            if off:
+                out.append(f"  ({off} ticked off: untick one, or add it again, to bring it back)")
+            continue
         m = money_line(l["totals"])
         out.append(f"{l['name']}: {len(live)} open" + (f", {m} in all" if m else "") + ".")
         out += [line(i) for i in live]
         gone = len(l["items"]) - len(live)
         if gone:
             out.append(f"  ({gone} done or let go)")
-    return "\n".join(out) if out else "There's no such list; the lists are bucket and wish."
+    return "\n".join(out) if out else "There's no such list; the lists are bucket, wish and groceries."
 
 
 def show(ref: str, lst: str = "") -> str:
@@ -625,12 +861,16 @@ def show(ref: str, lst: str = "") -> str:
     if v["score"]:
         out.append(f"Score: {v['score']} of 5" + (f" ({v['why']})" if v["why"] else "") + ".")
     out += [f"Link {n}: {u}" for n, u in enumerate(v["links"], 1)]
+    if v.get("often"):
+        out.append(f"How often: {v['often']}.")
+    if v.get("bought"):
+        out.append(f"Last bought: {v['bought']}.")
     if v["notes"]:
         out.append("Notes: " + v["notes"])
 
     def subs(items, depth):
         for s in items:
-            out.append(line(s, depth))
+            out.append(line(s, depth, key == GRO))
             subs(s["sub"], depth + 1)
     if v["sub"]:
         out.append("Under it:")
@@ -660,13 +900,13 @@ def run(argv: list[str]) -> tuple[int, str]:
     """One command, here (never handed over): its exit code and what it says."""
     args = list(argv)
     by, lst = _opt(args, "--by"), _opt(args, "--list")
-    lst = {"bucketlist": "bucket", "wishlist": "wish"}.get(lst.lower(), lst.lower()) if lst else ""
+    lst = {"bucketlist": "bucket", "wishlist": "wish", "grocery": GRO}.get(lst.lower(), lst.lower()) if lst else ""
     cmd = args[0] if args else "summary"
-    if cmd not in ("import-wish", "undo"):
+    if cmd not in ("import-wish", "import-groceries", "undo"):
         settle()
     try:
-        if cmd in ("summary", "bucket", "wish", "bucketlist", "wishlist"):
-            return 0, summary("" if cmd == "summary" else cmd[:6] if cmd.startswith("bucket") else "wish")
+        if cmd in ("summary", "bucket", "wish", "bucketlist", "wishlist", "groceries"):
+            return 0, summary("" if cmd == "summary" else cmd[:6] if cmd.startswith("bucket") else GRO if cmd == GRO else "wish")
         if cmd == "json":
             return 0, json.dumps(read(), ensure_ascii=False, indent=1)
         if cmd == "show" and len(args) == 2:
@@ -687,12 +927,16 @@ def run(argv: list[str]) -> tuple[int, str]:
         if cmd in ("done", "open", "drop", "delete") and len(args) == 2:
             fn = {"done": done, "open": reopen, "drop": drop, "delete": delete}[cmd]
             return 0, fn(args[1], lst=lst, by=by)["said"]
+        if cmd in ("tick", "untick") and len(args) == 2:  # the groceries' words for done and open
+            return 0, (done if cmd == "tick" else reopen)(args[1], lst=lst or GRO, by=by)["said"]
         if cmd == "move" and len(args) == 3:
             return 0, move(args[1], args[2], lst=lst, by=by)["said"]
         if cmd == "under" and len(args) == 3:
             return 0, under(args[1], args[2], lst=lst, by=by)["said"]
         if cmd == "import-wish":
             return 0, import_wish(by=by)["said"]
+        if cmd == "import-groceries":
+            return 0, import_groceries(by=by)["said"]
         if cmd == "undo":
             r = undo()
             return (0 if r["ok"] else 1), r["said"]

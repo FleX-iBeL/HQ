@@ -1,10 +1,12 @@
-// The lists area (Donna): the lists screen's tabs, the bucketlist and the wishlist with their
-// totals, an item's page (every field, its links, sub-items inside sub-items with the path
-// above it), the add boxes, done and let go, move up and down, delete. (The groceries tab's
-// content is the to-do area's.)
+// The lists area (Donna): the lists screen's tabs, the groceries, the bucketlist and the
+// wishlist with their totals, an item's page (every field, its links, sub-items inside
+// sub-items with the path above it), the add boxes, done and let go, move up and down, delete.
+// An item with sub-items is done (a grocery ticked off) only once everything under it is: its
+// tick is shown off until then. The groceries' made-up content is the to-do area's demo.
 // Conventions: see ../WIRING.md. vals(st, ctx, D): D is the demo module or the real data
 // (GET api/lists as the server gives it; changes go to POST api/lists with x-hq: lists).
 import * as demo from './demo/lists.js';
+import * as todoDemo from './demo/todo.js';
 import { chip, flip, tick } from './util.js';
 
 export const NAME = 'lists';
@@ -67,6 +69,19 @@ function findIn(items, id) {
   return null;
 }
 function patchItem(d, key, id, fn) { const l = listOf(d, key); const it = l && findIn(l.items, id); if (it) fn(it); return d; }
+// What under an item is still open, so it can't be done yet (let go ones don't count), as the server's rule.
+function blocking(it) {
+  let n = 0;
+  for (const s of it.sub || []) { if (s.state === 'open') n++; else if (s.state === 'done') n += blocking(s); }
+  return n;
+}
+const stop = (e) => { if (e && e.stopPropagation) e.stopPropagation(); };
+function shortDate(s) {
+  const m = /(\d{4})-(\d\d)-(\d\d)/.exec(s || ''); if (!m) return s || '';
+  return new Date(+m[1], +m[2] - 1, +m[3]).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
+}
+// A grocery's line: how much of what's under it is ticked off.
+function groMeta(it) { const t = it.totals || {}; return t.subs ? t.subs_done + ' of ' + t.subs + ' under it ticked off' : ''; }
 
 const num = (n) => Number(n).toLocaleString('en-US', { maximumFractionDigits: 2 });
 function money(t) {
@@ -131,11 +146,15 @@ function realVals(st, ctx, D) {
   const tickRow = (key, it) => (e) => {
     if (e && e.stopPropagation) e.stopPropagation();
     const to = it.state === 'done' ? 'open' : 'done';
+    if (to === 'done' && blocking(it)) return;  // not yet: something under it is still open
     send(app, { do: to, item: it.id }, (x) => patchItem(x, key, it.id, (y) => { y.state = to; }));
   };
+  // off: its tick can't be pressed yet (the design's disabled control: off, at 0.4)
+  const held = (it) => it.state === 'open' && blocking(it) > 0;
   const rowOf = (key) => (it) => {
     const open = openMain(key, it);
-    return Object.assign({ id: it.id, name: it.name, meta: metaOf(it), open, toggle: tickRow(key, it), tickAria: it.state === 'done' ? 'Open ' + it.name + ' again' : 'Tick off ' + it.name,
+    return Object.assign({ id: it.id, name: it.name, meta: metaOf(it), open, toggle: tickRow(key, it), off: held(it), op: held(it) ? 0.4 : 1,
+      tickAria: it.state === 'done' ? 'Open ' + it.name + ' again' : held(it) ? 'Finish what’s under ' + it.name + ' first' : 'Tick off ' + it.name,
       key: (e) => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); open(); } } }, tick(it.state === 'done'));
   };
   const B = listOf(d, 'bucket'), W = listOf(d, 'wish');
@@ -144,6 +163,28 @@ function realVals(st, ctx, D) {
     return { open: items.filter((x) => x.state === 'open'), closed: items.filter((x) => x.state !== 'open') };
   };
   const bp = part(B), wp = part(W);
+
+  // The groceries, in their own order. A tap ticks one off; one with something open under it (a
+  // recipe) opens instead, and its tick waits. The ticked-off ones A to Z: a tap brings one back,
+  // with everything under it.
+  const G = listOf(d, 'groceries');
+  const gAll = G ? G.items : [];
+  const gOpen = gAll.filter((x) => x.state === 'open');
+  const gOff = gAll.filter((x) => x.state !== 'open').sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
+  const groceries = gOpen.map((it) => {
+    const open = openMain('groceries', it), wait = held(it);
+    const toggle = (e) => { stop(e); if (!wait) send(app, { do: 'done', item: it.id }, (x) => patchItem(x, 'groceries', it.id, (y) => { y.state = 'done'; })); };
+    const tap = wait ? open : toggle;
+    return Object.assign({ id: it.id, name: it.name, meta: groMeta(it), toggle, tap, off: wait, op: wait ? 0.4 : 1,
+      open: (e) => { stop(e); open(); },
+      tickAria: wait ? 'Tick off what’s under ' + it.name + ' first' : 'Tick off ' + it.name,
+      key: (e) => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); tap(e); } } }, tick(false));
+  });
+  const groTicked = gOff.map((it) => {
+    const n = (it.totals || {}).subs || 0;
+    return { id: it.id, name: it.name, when: [it.bought ? 'Last bought ' + shortDate(it.bought) : '', n ? 'with ' + n + ' under it' : ''].filter(Boolean).join(' · '),
+      back: () => send(app, { do: 'open', item: it.id }, (x) => patchItem(x, 'groceries', it.id, (y) => { y.state = 'open'; })) };
+  });
   const fold = (n) => (n ? (st.lClosed ? 'Hide done or let go · ' : 'Done or let go · ') + n : '');
   const add = (key) => (text) => send(app, { do: 'add', name: text, list: key });
 
@@ -177,7 +218,9 @@ function realVals(st, ctx, D) {
   const periodChips = [['once', 'Once'], ['month', 'A month'], ['year', 'A year']].map((p) => Object.assign({ name: p[1], pick: () => set('every', p[0]) }, chip(!!it && (it.every || 'once') === p[0])));
   const scoreBtns = [1, 2, 3, 4, 5].map((n) => { const on = !!it && it.score === n; return { n, pick: () => set('score', on ? '' : n), bg: on ? '#0f172a' : '#ffffff', fg: on ? '#ffffff' : '#0f172a' }; });
   const linkRows = (it ? it.links || [] : []).map((u, i) => ({ t: u.replace(/^https?:\/\/(www\.)?/, ''), href: u, remove: () => send(app, { do: 'unlink', item: it.id, url: String(i + 1) }) }));
-  const subs = subsShown.map((s) => Object.assign({ id: s.id, name: s.name, meta: metaOf(s), toggle: () => send(app, { do: s.state === 'open' ? 'done' : 'open', item: s.id }, (x) => patchItem(x, key, s.id, (y) => { y.state = y.state === 'open' ? 'done' : 'open'; })) }, tick(s.state !== 'open')));
+  const gro = key === 'groceries';
+  const subs = subsShown.map((s) => Object.assign({ id: s.id, name: s.name, meta: gro ? groMeta(s) : metaOf(s), off: held(s), op: held(s) ? 0.4 : 1,
+    toggle: () => { if (!held(s)) send(app, { do: s.state === 'open' ? 'done' : 'open', item: s.id }, (x) => patchItem(x, key, s.id, (y) => { y.state = y.state === 'open' ? 'done' : 'open'; })); } }, tick(s.state !== 'open')));
   const openSub = (e) => {
     const id = e && e.currentTarget && e.currentTarget.dataset ? e.currentTarget.dataset.id : '';
     if (!id || !it) return;
@@ -206,25 +249,27 @@ function realVals(st, ctx, D) {
 
   const nB = B ? B.open : '', nW = W ? W.open : '';
   const rows = { lists: ['Lists', d ? nB + ' bucket · ' + nW + ' wish' : (loading ? '…' : ''), 'lists'] };
-  const gro = st.data && st.data.todo && Array.isArray(st.data.todo.lists) ? st.data.todo.lists.find((x) => x.kind === 'groceries') : null;
-  if (gro && d) rows.lists[1] = gro.items.length + ' groceries · ' + rows.lists[1];
+  if (G) rows.lists[1] = gOpen.length + ' groceries · ' + rows.lists[1];
 
   return {
     agent: { donna: { rows } },
     submit: {
-      bucket: add('bucket'), wish: add('wish'),
+      bucket: add('bucket'), wish: add('wish'), listGro: add('groceries'),
       listSub: (text) => it && send(app, { do: 'add', name: text, under: it.id }),
       listLink: (text) => it && send(app, { do: 'link', item: it.id, url: text })
     },
     titles: { bucketItem: it ? it.name : (L ? L.name : 'Lists'), subItem: it ? it.name : 'Lists' },
     values: {
       lists, listTabs, lt,
-      bucket: bp.open.map(rowOf('bucket')), wish: wp.open.map(rowOf('wish')), subs,
+      bucket: bp.open.map(rowOf('bucket')), wish: wp.open.map(rowOf('wish')), subs, groceries, groTicked,
       periodChips, scoreBtns, linkRows, delTap, delLabel: armed ? 'Tap again to delete' : 'Delete', delBg: armed ? '#d9392b' : '#ffffff', delFg: armed ? '#ffffff' : '#b42318',
       openSub,
       listX: {
         note: loading ? 'Getting your lists…' : (failed ? 'Your lists didn’t load.' : (off ? 'Free is on: none of your files.' : '')), failed, retry,
-        nBucket: nB, nWish: nW,
+        nBucket: nB, nWish: nW, nGroceries: G ? gOpen.length : '',
+        groNote: loading ? 'Getting your groceries…' : (failed ? 'Your groceries didn’t load.' : (off ? 'Free is on: none of your files.' : (G && !gOpen.length ? 'Nothing on the groceries right now.' : ''))),
+        hasGroceries: gOpen.length > 0, hasGroTicked: gOff.length > 0,
+        groTickedNote: d && !gOff.length ? 'What you tick off lands here, A to Z. Tap one to put it back on the list.' : '',
         bucketTotalsOn: !!B, bucketTotals: B ? cells(B.totals || {}, true) : [], bucketEmpty: !!B && !B.items.length, bucketHasOpen: bp.open.length > 0,
         bucketFold: fold(bp.closed.length), bucketHasClosed: bp.closed.length > 0, bucketClosed: bp.closed.map(rowOf('bucket')),
         wishTotalsOn: !!W, wishTotals: W ? cells(W.totals || {}, true) : [], wishEmpty: !!W && !W.items.length, wishHasOpen: wp.open.length > 0,
@@ -234,14 +279,15 @@ function realVals(st, ctx, D) {
         itemHere: !!it, itemGone, crumb, renamable: !!it, f, save,
         blurOnEnter: (e) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); e.target.blur(); } },
         hasSubs: subsAll.length > 0, itemTotals: it ? cells(it.totals || {}, true) : [],
-        subFold: subsClosed.length ? fold(subsClosed.length) : '', subAddPlain: false, subAddBox: !!it,
+        subFold: subsClosed.length ? (gro ? (st.lClosed ? 'Hide ticked off · ' : 'Ticked off · ') + subsClosed.length : fold(subsClosed.length)) : '', subAddPlain: false, subAddBox: !!it,
         ownFold: it && subsAll.length ? (ownOpen ? 'Hide this item’s own price, goal, links and notes' : 'This item’s own price, goal, links and notes') : '',
         ownOpen, ownOpenAria: ownOpen ? 'true' : 'false',
         toggleOwn: () => it && app.setState((x) => ({ lOwn: Object.assign({}, x.lOwn, { [it.id]: !ownOpen }) })),
         kindChips,
-        doneLabel: it && it.state !== 'open' ? 'Open again' : 'Done',
-        doneTap: () => it && send(app, { do: it.state === 'open' ? 'done' : 'open', item: it.id }),
-        canLetGo: !!it && it.state !== 'dropped', letGoTap: () => it && send(app, { do: 'drop', item: it.id }),
+        doneLabel: it && it.state !== 'open' ? (gro ? 'Put it back' : 'Open again') : (gro ? 'Tick it off' : 'Done'),
+        doneOff: !!it && held(it), doneOp: it && held(it) ? 0.4 : 1,
+        doneTap: () => it && !held(it) && send(app, { do: it.state === 'open' ? 'done' : 'open', item: it.id }),
+        canLetGo: !!it && !gro && it.state !== 'dropped', letGoTap: () => it && send(app, { do: 'drop', item: it.id }),
         canMove: !!it, moveUp: () => it && send(app, { do: 'move', item: it.id, to: 'up' }), moveDown: () => it && send(app, { do: 'move', item: it.id, to: 'down' }),
         sub
       }
@@ -271,6 +317,9 @@ function demoVals(st, ctx, D) {
   const periodChips = [['once', 'Once'], ['month', 'A month'], ['year', 'A year']].map((p) => Object.assign({ name: p[1], pick: () => app.setState({ period: p[0] }) }, chip(st.period === p[0])));
   const scoreBtns = [1, 2, 3, 4, 5].map((n) => { const on = st.score === n; return { n, pick: () => app.setState({ score: n }), bg: on ? '#0f172a' : '#ffffff', fg: on ? '#ffffff' : '#0f172a' }; });
   const linkRows = st.links.map((l, i) => ({ t: l, remove: () => app.setState((x) => ({ links: x.links.filter((_, j) => j !== i) })) }));
+  // The groceries tab, from the to-do area's made-up content (its bought state is the to-do area's too)
+  const groceries = todoDemo.groceries.map((n) => { const toggle = flip(app, 'bought', n); return Object.assign({ name: n, toggle, tap: toggle, off: false, op: 1 }, tick(!!(st.bought || {})[n])); });
+  const groTicked = todoDemo.groceriesTicked.map((g) => ({ name: g[0], when: g[1], back: () => say(g[0] + ' is back on the list') }));
   const delTap = () => {
     if (st.bDel) { app.setState({ bDel: false }); app.back(); say('Deleted, with everything under it'); }
     else { app.setState({ bDel: true }); clearTimeout(app._d); app._d = setTimeout(() => app.setState({ bDel: false }), 5000); }
@@ -281,12 +330,13 @@ function demoVals(st, ctx, D) {
     submit: { bucket: add('bucket'), wish: add('wish') },
     titles: { bucketItem: D.titles.bucketItem, subItem: D.titles.subItem },
     values: {
-      lists, listTabs, lt, bucket, wish, subs,
+      lists, listTabs, lt, bucket, wish, subs, groceries, groTicked,
       periodChips, scoreBtns, linkRows, delTap, delLabel: st.bDel ? 'Tap again to delete' : 'Delete', delBg: st.bDel ? '#d9392b' : '#ffffff', delFg: st.bDel ? '#ffffff' : '#b42318',
       openSub: go('subItem'),
       // What the wired templates read beyond the prototype's values, filled from the made-up content
       listX: {
-        note: '', failed: false, nBucket: D.bucket.length, nWish: D.wish.length,
+        note: '', failed: false, nBucket: D.bucket.length, nWish: D.wish.length, nGroceries: todoDemo.groceries.length,
+        groNote: '', hasGroceries: true, hasGroTicked: true, groTickedNote: '',
         bucketTotalsOn: true, bucketTotals: [{ v: '€4,070', l: 'once' }, { v: '160 h', l: 'time' }, { v: '1 of 5', l: 'done' }], bucketEmpty: false, bucketHasOpen: true,
         bucketFold: '', bucketHasClosed: false, bucketClosed: [],
         wishTotalsOn: false, wishTotals: [], wishEmpty: false, wishHasOpen: true, wishFold: '', wishHasClosed: false, wishClosed: [], wishOpens: false, wishCursor: 'default',
@@ -296,7 +346,7 @@ function demoVals(st, ctx, D) {
         hasSubs: true, itemTotals: [{ v: '€3,020', l: 'once' }, { v: '€1,620', l: 'still to spend' }, { v: '1 of 3', l: 'done' }],
         subFold: '', subAddPlain: true, subAddBox: false, ownFold: '', ownOpen: true,
         kindChips: [['Experience', true], ['Product', false], ['Service', false]].map((k) => Object.assign({ name: k[0], on: k[1] ? 'true' : 'false' }, kind(k[1]))),
-        doneLabel: 'Done', canLetGo: true, canMove: false,
+        doneLabel: 'Done', doneOff: false, doneOp: 1, canLetGo: true, canMove: false,
         sub: {
           crumb: 'Bucketlist › ' + D.titles.bucketItem + ' › ' + D.titles.subItem,
           rows: [['Kind', 'Experience'], ['Price', '€1,200 once'], ['Goal', 'Spring 2027'], ['Score', '4 of 5', '700'], ['Notes', 'The one in the mountains']].map((r) => ({ k: r[0], v: r[1], w: r[2] || '400' })),
