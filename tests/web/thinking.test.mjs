@@ -103,3 +103,26 @@ process.exit(fails.length ? 1 : 0);
   const sg = Number((es.match(/SENT_GAP = (\d+)/) || [])[1]), pg = Number((es.match(/PIECE_GAP = (\d+)/) || [])[1]);
   need(sg > 0 && pg > sg, 'a little air between sentences, more between one thought and the next');
 }
+
+// ---------------------------------------------------------------- the chat follows what comes in while he is at its end
+{
+  const mk = (top) => { const b = { scrollHeight: 1000, clientHeight: 400, scrollTop: top, on: null, addEventListener(ev, fn) { this.on = fn; } }; return b; };
+  const a = mk(600);                       // at the end
+  tx.followEnd(a, false);
+  a.scrollHeight = 1600;                   // a long text of hers comes in: measured now he'd look scrolled up
+  tx.followEnd(a, false);
+  need(a.scrollTop === 1600, 'at the end, a long new text still pulls the chat down');
+  const b = mk(600);
+  tx.followEnd(b, false);
+  b.scrollTop = 100; b.on();               // he scrolls up to read
+  b.scrollHeight = 1600;
+  tx.followEnd(b, false);
+  need(b.scrollTop === 100, 'scrolled up, the chat stays where he is reading');
+  b.scrollTop = 1200; b.on();              // he scrolls back down to the end
+  b.scrollHeight = 2000;
+  tx.followEnd(b, false);
+  need(b.scrollTop === 2000, 'back at the end, it follows again');
+  const c = mk(0);
+  tx.followEnd(c, true);
+  need(c.scrollTop === 1000, 'opening a chat always goes to its end');
+}

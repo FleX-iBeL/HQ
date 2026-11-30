@@ -382,8 +382,25 @@ function markSeen(app) {
   }
 }
 
-// Scroll the open chat (or a past call) to its end: on opening, after a text, and when a new
-// one comes in while he's near the end.
+// Whether he is at the end of a scrolling box is noted as he scrolls, before anything new makes it longer (30 November
+// 2026, his words: "when you are at the bottom, it pushes the screen down autoamtically, if you are scrolled up, it wont").
+// Measured afterwards, a long text or her growing thinking always looked like he had scrolled up, and the chat stayed put.
+const END_NEAR = 80;
+const atEnd = (box) => box.scrollHeight - box.scrollTop - box.clientHeight < END_NEAR;
+export function followEnd(box, force) {
+  const first = box._hqEnd === undefined;
+  if (first) {
+    box._hqEnd = atEnd(box);
+    box.addEventListener('scroll', () => { box._hqEnd = atEnd(box); }, { passive: true });
+  }
+  if (force || box._hqEnd || (first && box.scrollHeight - box.scrollTop - box.clientHeight < 120)) {
+    box.scrollTop = box.scrollHeight;
+    box._hqEnd = true;
+  }
+}
+
+// Scroll the open chat (or a past call) to its end: on opening, after a text, and when something new
+// comes in while he's at the end (a text of hers, or her thinking growing); never when he has scrolled up to read.
 function scrollEnd(force) {
   if (typeof document === 'undefined' || typeof requestAnimationFrame === 'undefined') return;
   const go = () => {
@@ -402,7 +419,7 @@ function scrollEnd(force) {
         box = box.parentElement;
       }
       if (!box || box === document.body) continue;
-      if (force || box.scrollHeight - box.scrollTop - box.clientHeight < 120) box.scrollTop = box.scrollHeight;
+      followEnd(box, force);
     }
   };
   requestAnimationFrame(() => requestAnimationFrame(go));

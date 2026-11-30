@@ -358,7 +358,12 @@ function gathered(pc) {
 // The transcript follows the newest line, unless he scrolled up to read.
 function scrollLogs() {
   requestAnimationFrame(() => requestAnimationFrame(() => document.querySelectorAll('[data-hq-call-log]').forEach((el) => {
-    if (el.scrollHeight - el.scrollTop - el.clientHeight < 160) el.scrollTop = el.scrollHeight;
+    // noted as he scrolls, not measured after the new line made it longer (as the chats do, texts.js followEnd)
+    if (el._hqEnd === undefined) {
+      el._hqEnd = el.scrollHeight - el.scrollTop - el.clientHeight < 160;
+      el.addEventListener('scroll', () => { el._hqEnd = el.scrollHeight - el.scrollTop - el.clientHeight < 80; }, { passive: true });
+    }
+    if (el._hqEnd) { el.scrollTop = el.scrollHeight; el._hqEnd = true; }
   })));
 }
 // The typing box grows line by line up to about six lines, then scrolls inside. A phone (a touch
