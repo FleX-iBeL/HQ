@@ -39,7 +39,7 @@ s2 = thoughts.Stream()
 for i in range(20):
     s2.step(f"step {i}")
     s2.new_thought()
-    s2.thought("word " * 200)
+    s2.thought("word " * 400)
 need(len(s2.shown()) <= thoughts.KEEP and all(len(p["x"]) <= thoughts.PIECE_MAX + 1 for p in s2.shown()),
      "long thinking is kept to the last few pieces, each cut to its end")
 need(s2.shown()[-1]["x"].startswith("…"), "a piece cut short starts with …")

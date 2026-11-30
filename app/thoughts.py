@@ -35,9 +35,11 @@ ROOT = HERE.parent
 PROGRESS_DIR = ROOT / "scratch" / "progress"
 
 # The live stream's size: the last KEEP pieces, each its last PIECE_MAX characters (from a line's start, so its formatting
-# stays whole), so long thinking never pushes the chat around. What's kept with her answer is full() (SAVE_ caps below).
-KEEP = 4
-PIECE_MAX = 600
+# stays whole). Generous on purpose (30 November 2026, his words: "they dissapear"): in the chat and in a call's lines
+# everything she has thought so far stays in view while she works; only the spot under the call's orb shows the newest
+# few. What's kept with her answer is full() (SAVE_ caps below).
+KEEP = 60
+PIECE_MAX = 1500
 STALE_S = 20 * 60  # a progress file this old (no reply runs that long) is left over: ignored and removed
 
 # The call's hidden marks (config.HANGUP_MARK, CALLBACK_MARK, and the switch and three-way marks, agents.SWITCH_MARK and

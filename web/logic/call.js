@@ -863,7 +863,7 @@ function realVals(st, ctx, D) {
   const think = live && st.cThink ? st.cThink : null;
   const thinkNow = think ? thinkCount(think, Math.max(st.cNow || 0, think.at)) : '';
   if (think) {
-    tLines.push({ who: ca.name, t: rich((think.took == null ? 'Thinking… ' : '') + thinkNow, { marks: false, think: think.items }),
+    tLines.push({ who: ca.name, t: rich((think.took == null ? 'Thinking… ' : '') + thinkNow, { marks: false, think: think.items, thinkAll: true }),
       nc: ca.accent, fc: '#64748b', fs: '14px', fw: '400', deco: 'none', thinking: true });
   }
   // The lines that came in while what was said wasn't in view: a count on its button and the mini bar.
@@ -983,7 +983,7 @@ function realVals(st, ctx, D) {
         // 30 November 2026: under the orb while she works (the screens without the lines beside it): the count, and
         // her thinking small in italics, the newest at the end
         thinkOn: !!think && !tView, thinkCount: thinkNow,
-        think: rich('', { marks: false, think: think ? think.items : null })
+        think: rich('', { marks: false, think: think ? thinkingOf.newest(think.items) : null })
       }
     }
   };

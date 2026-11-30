@@ -28,8 +28,12 @@ function tidy(i) {
   return { k: step ? 's' : 't', x: t };
 }
 
-// The items as the page shows them while she works: [{k: 't'|'s', x}], marks out, empty ones gone, the last few only.
-export const KEEP = 4;
+// The items as the page shows them while she works: [{k: 't'|'s', x}], marks out, empty ones gone. All of them (up to
+// KEEP): in the chat and in a call's lines everything she has thought so far stays in view. NEWEST is the few the small
+// spot under the call's orb shows.
+export const KEEP = 60;
+export const NEWEST = 4;
+export const newest = (list) => (Array.isArray(list) ? list.slice(-NEWEST) : list);
 export function items(list) {
   if (!Array.isArray(list)) return [];
   return list.map(tidy).filter((i) => i.x).slice(-KEEP);

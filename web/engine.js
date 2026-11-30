@@ -158,6 +158,7 @@ export class Rich {
     this.at = (opts && opts.at) || '';
     this.took = (opts && opts.took) || '';
     this.think = (opts && Array.isArray(opts.think) && opts.think.length) ? opts.think : null;
+    this.thinkAll = !!(opts && opts.thinkAll);  // everything so far stays in view (the chat, a call's lines); else the newest part only (under the orb)
     this.thought = (opts && Array.isArray(opts.thought) && opts.thought.length) ? opts.thought : null;
   }
   toString() { return this.marks ? plainOf(this.text) : this.text.replace(LINK_RE, (m, w, u) => w || m); }
@@ -284,6 +285,9 @@ const AT_STYLE = 'float: right; margin: 6px 0 -4px 10px; font-size: 11px; line-h
 // Her thinking while she works: small, in italics, the quiet look of the call's waiting lines; at most six lines tall,
 // the newest at the bottom (what's older slides out of view at the top), so long thinking never pushes the chat around.
 const THINK_STYLE = 'display: flex; flex-direction: column; justify-content: flex-end; max-height: 96px; overflow: hidden; margin-top: 4px; font-size: 12px; line-height: 16px; font-style: italic; font-weight: 400; opacity: 0.8; overflow-wrap: anywhere';
+// In the chat and in a call's lines everything she has thought so far stays in view while she works (30 November 2026, his
+// words: "they dissapear"): no height limit there.
+const THINK_ALL_STYLE = 'display: block; margin-top: 4px; font-size: 12px; line-height: 16px; font-style: italic; font-weight: 400; opacity: 0.8; overflow-wrap: anywhere';
 const THOUGHT_STYLE = 'display: block; margin: 0 0 6px; font-size: 12px; line-height: 16px; font-style: italic; font-weight: 400; opacity: 0.75; overflow-wrap: anywhere';
 const span = (k, style, text, extra) => ({ k, name: 'span', svg: false, attrs: Object.assign({ style: styleLens ? lensed(style) : style }, extra || {}), on: {}, src: {}, kids: [{ k: k + '.t', text }] });
 // Her thinking, piece by piece (30 November 2026): a thought is drawn by the same rich text as her answers (paragraphs,
@@ -306,7 +310,7 @@ function richOut(r, base, out) {
     out.push(span(base + '~at', AT_STYLE, t, { 'aria-label': (r.at ? 'at ' + r.at : '') + (r.at && r.took ? ', ' : '') + (r.took ? 'took ' + r.took : '') }));
   }
   if (r.think) {
-    out.push({ k: base + '~th', name: 'span', svg: false, attrs: { style: styleLens ? lensed(THINK_STYLE) : THINK_STYLE, 'aria-live': 'off' }, on: {}, src: {},
+    out.push({ k: base + '~th', name: 'span', svg: false, attrs: { style: styleLens ? lensed(r.thinkAll ? THINK_ALL_STYLE : THINK_STYLE) : (r.thinkAll ? THINK_ALL_STYLE : THINK_STYLE), 'aria-live': 'off' }, on: {}, src: {},
       kids: thinkPieces(r.think, base + '~th') });
   }
 }

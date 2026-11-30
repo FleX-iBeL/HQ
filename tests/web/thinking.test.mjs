@@ -23,7 +23,9 @@ need(th.saved([{ k: 's', x: 'the list [[CALL BACK]]' }, { k: 't', x: ' ' }]).len
 const its = th.items([{ k: 't', x: 'Okay [[END CALL]] done' }, { k: 's', x: 'the to-do list' }, { k: 't', x: '' }, { k: 't', x: 'and [[THREE-WA' }]);
 need(its.every((i) => !i.x.includes('[[') && !i.x.includes('END CALL')), 'the call\'s hidden marks never show');
 need(its.length === 3 && its[1].k === 's', 'empty pieces go, steps stay steps');
-need(th.items(Array.from({ length: 9 }, (_, i) => ({ k: 't', x: 'p' + i }))).length === th.KEEP, 'only the last few pieces show');
+need(th.items(Array.from({ length: 9 }, (_, i) => ({ k: 't', x: 'p' + i }))).length === 9, 'everything she has thought so far is kept for the page');
+need(th.items(Array.from({ length: th.KEEP + 9 }, (_, i) => ({ k: 't', x: 'p' + i }))).length === th.KEEP, 'up to a generous most');
+need(th.newest(th.items(Array.from({ length: 9 }, (_, i) => ({ k: 't', x: 'p' + i })))).length === th.NEWEST, 'the spot under the orb takes the newest few');
 
 // ---------------------------------------------------------------- a call: the count, frozen at her first words, then gone
 let t = call.thinkStep(null, { on: true }, 1000);
@@ -65,7 +67,8 @@ need(tx.WAIT_LOOK_MS === 1000, 'while her reply runs the chat is looked at every
 const r = eng.rich('Donna is typing… 5s', { marks: false, think: [{ k: 't', x: 'Hm' }], took: '' });
 need(r.think && String(r) === 'Donna is typing… 5s', 'the thinking is drawn beside the text, never part of it');
 const src = fs.readFileSync(path.join(ROOT, 'web', 'engine.js'), 'utf8');
-need(/THINK_STYLE = '[^']*font-style: italic[^']*max-height: 96px|THINK_STYLE = '[^']*max-height: 96px[^']*font-style: italic/.test(src), 'small, italic, a few lines at most');
+need(/THINK_STYLE = '[^']*font-style: italic[^']*max-height: 96px|THINK_STYLE = '[^']*max-height: 96px[^']*font-style: italic/.test(src), 'under the orb: small, italic, a few lines at most');
+need(/THINK_ALL_STYLE = '[^']*font-style: italic/.test(src) && !/THINK_ALL_STYLE = '[^']*max-height/.test(src), 'in the chat and a call\'s lines: small, italic, nothing slides away');
 
 // ---------------------------------------------------------------- every call screen without the lines beside it shows it under her name
 const CALLS = ['phone/spotlight/call.html', 'phone/desk/call.html', 'phone/thread/call.html', 'mac/thread/call.html'];

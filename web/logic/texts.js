@@ -546,7 +546,7 @@ export function bubblesFor(k, D, ag, withPills, hearOf) {
   if (line && !line.off && (line.waiting || sending)) {
     const th = line.waiting ? line.think : null;
     const count = th && th.since ? ' ' + thinkingOf.took(Date.now() / 1000 - th.skew - th.since) : '';
-    out.push(Object.assign({ t: rich(ag.name + ' is typing…' + count, { marks: false, think: th ? th.items : null }), align: 'flex-start', bg: 'transparent', fg: '#64748b', radius: '20px 20px 20px 6px', txText: true, txTyping: true }, NO));
+    out.push(Object.assign({ t: rich(ag.name + ' is typing…' + count, { marks: false, think: th ? th.items : null, thinkAll: true }), align: 'flex-start', bg: 'transparent', fg: '#64748b', radius: '20px 20px 20px 6px', txText: true, txTyping: true }, NO));
   }
   return out;
 }
