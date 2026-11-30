@@ -4,6 +4,8 @@ What was added and changed in each version of HQ, newest first. The small grey v
 
 ## Coming next
 
+## 1.3.0 · 30 November 2026
+
 - You can talk instead of typing in every chat. Tap the microphone next to Send, talk, and tap it again, or hold it while you talk and let go. What you said lands in the box after anything you already typed, and nothing goes until you press Send, so you can fix a word first. It uses the same speech recognition as your calls.
 - Hear their texts in her own voice, the one you picked for her in Settings. On the Mac a small speaker sits beside each of their texts, at its bottom right; on the phone you tap the text itself. While it reads you can pause it, carry on, or stop. Her lines in a past call play the same way, and so do her lines during a call: your microphone is muted while it reads, the way the Mute button mutes, and goes back to how it was after. Your own texts aren't read out.
 - While an agent works on her answer you can see what she's thinking, on a call and in a chat. The seconds count up, and her thoughts and the steps she takes show small and in italics, one sentence a line, with more room between one thought and the next. Everything so far stays in view while she works. When she answers it stays above her answer, with the time it took, and it's kept with the call and with the chat so you can read it back later. It's never spoken. Her thoughts come when Claude hands them over: in bursts on a longer question, and together with her first words on a quick one. It works on your second computer too, where her answer is worked out on the main one.
