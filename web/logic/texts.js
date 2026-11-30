@@ -18,7 +18,7 @@ export const LOADING_OK = true;
 export { demo };
 
 export const start = { chatAgent: 'donna', textTo: 'donna', logAgent: 'donna', textsOn: false, retried: false, txLog: null,
-  txTalkBox: '', txTalkPhase: '', txHearing: '' }; // talking into a box and hearing her texts: logic/speech.js
+  txTalkBox: '', txTalkPhase: '', txHearing: '', txHearState: '' }; // talking into a box and hearing her texts: logic/speech.js
 
 const ORDER = ['donna', 'pepper', 'mp'];
 const toBubbles = (arr, ag) => arr.map((b) => (b[0] === 'm'

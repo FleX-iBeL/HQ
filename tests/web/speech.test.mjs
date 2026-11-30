@@ -36,14 +36,21 @@ const D = { lines: { donna: { msgs: [
   { at: 1002, from: 'agent', text: 'A note for myself', quiet: true }
 ], waiting: true, ok: true } }, pending: { donna: [{ id: 'p1', text: 'Sent now', at: 1003, state: 'sent' }] }, seen: {} };
 const ag = { name: 'Agent', tint: '#eee', accent: '#123456' };
-const hearOf = (key, text) => ({ txHear: () => key + '|' + text, txCur: 'pointer', txRing: 'none' });
+const hearOf = (key, text) => ({ txHearOn: true, txPlay: () => key + '|' + text });
 const bs = tx.bubblesFor('donna', D, ag, true, hearOf).filter((b) => b.txText);
 const his = bs.filter((b) => b.align === 'flex-end');
-need(his.length === 2 && his.every((b) => !b.txHear && b.txCur === 'auto'), 'his own texts (sent and on their way) are not tappable');
-need(bs.filter((b) => b.align === 'flex-start' && !b.txTyping).every((b) => typeof b.txHear === 'function'), 'each of her texts can be heard');
-need(bs.some((b) => b.txTyping && !b.txHear), '"is typing…" is not tappable');
-need(bs.find((b) => b.txHear && b.txHear().endsWith('|Morning.')).txHear().startsWith('donna:a1:'), 'a text is known by its own id');
-need(tx.bubblesFor('donna', D, ag, false, null).every((b) => !b.txHear), 'without hearing (the demo) nothing is tappable');
+need(his.length === 2 && his.every((b) => !b.txHearOn && !b.txPlay), 'his own texts (sent and on their way) have no speaker');
+need(bs.filter((b) => b.align === 'flex-start' && !b.txTyping).every((b) => b.txHearOn && typeof b.txPlay === 'function'), 'each of her texts has a speaker');
+need(bs.some((b) => b.txTyping && !b.txHearOn), '"is typing…" has no speaker');
+need(bs.find((b) => b.txPlay && b.txPlay().endsWith('|Morning.')).txPlay().startsWith('donna:a1:'), 'a text is known by its own id');
+need(tx.bubblesFor('donna', D, ag, false, null).every((b) => !b.txHearOn), 'without hearing (the demo) there is no speaker');
+// a tap on the text itself reads nothing: no handler on a bubble or a line in any template
+const fs = await import('node:fs');
+const TPL = ['phone/shared/chat.html', 'mac/spotlight/chat.html', 'mac/desk/chat.html', 'mac/thread/shell.html', 'phone/thread/space.html',
+  'phone/shared/callLog.html', 'mac/shared/callLog.html', 'mac/spotlight/call.html', 'mac/desk/call.html', 'mac/thread/transcript.html', 'phone/shared/transcript.html'];
+const tpl = TPL.map((f) => fs.readFileSync(path.join(ROOT, 'web', 'templates', f), 'utf8'));
+need(tpl.every((t) => !/onClick="\{\{ [bl]\.txHear/.test(t) && !/<(div|span) onClick[^>]*>\{\{ [bl]\.t \}\}/.test(t)), 'a tap on a text or a line itself reads nothing');
+need(tpl.every((t) => t.includes('.txPlay }}') && t.includes('aria-label="Stop"')), 'every chat and call template has the speaker and Stop');
 
 // ---------------------------------------------------------------- stand-ins for the browser
 function makeApp(st) {
@@ -128,50 +135,72 @@ app = makeApp({ onCall: true });
 sp.click(app, 'textsChat'); await settle();
 need(!app.state.txTalkPhase && app.said[0] === sp.WORDS.onCall, 'no recording while a call is on this page');
 
-// ---------------------------------------------------------------- hearing: one at a time
+// ---------------------------------------------------------------- hearing: speaker, pause, carry on, stop
 fetched.length = 0;
 app = makeApp();
-await sp.hear(app, 'a', 'First', 'donna');
-need(app.state.txHearing === 'a' && player.played[player.played.length - 1].startsWith('blob:'), 'a tap reads her text out');
-need(JSON.parse(fetched[0].o.body).agent === 'donna' && !('voice' in JSON.parse(fetched[0].o.body)), 'her own voice when none was picked here');
-await sp.hear(app, 'a', 'First', 'donna');
-need(app.state.txHearing === '' && player.src === '', 'a tap again stops it');
+const sv = () => sp.hearVals(app, app.state, 'a', 'First', 'donna');
+need(sv().txSpk && !sv().txStopOn && sv().txPlayLabel === 'Read this out', 'at rest: one speaker, "Read this out"');
 let open; sayGate = new Promise((r) => { open = r; });
-const first = sp.hear(app, 'a', 'First', 'mp');
+const go = sp.speaker(app, 'a', 'First', 'donna');
 await tick();
-const second = sp.hear(app, 'b', 'Second', 'mp');
+need(sv().txSpk && sv().txBusy === 'true' && !sv().txStopOn, 'while the server makes the sound: the speaker is busy');
+open(); sayGate = null; await go;
+need(app.state.txHearing === 'a' && player.played[player.played.length - 1].startsWith('blob:'), 'the speaker reads her text out');
+need(JSON.parse(fetched[0].o.body).agent === 'donna' && !('voice' in JSON.parse(fetched[0].o.body)), 'her own voice when none was picked here');
+need(sv().txPause && sv().txStopOn && sv().txPlayLabel === 'Pause', 'while it reads: Pause, with Stop beside it');
+const paused0 = player.paused, srcNow = player.src;
+sp.speaker(app, 'a', 'First', 'donna');
+need(player.paused === paused0 + 1 && player.src === srcNow && sv().txResume && sv().txPlayLabel === 'Carry on', 'Pause pauses where it is: the button becomes Carry on');
+const plays0 = player.plays;
+sp.speaker(app, 'a', 'First', 'donna');
+need(player.plays === plays0 + 1 && player.src === srcNow && sv().txPause, 'Carry on goes on from there');
+sv().txStop();
+need(app.state.txHearing === '' && player.src === '' && sv().txSpk && !sv().txStopOn, 'Stop ends it: back to the one speaker');
+await sp.speaker(app, 'a', 'First', 'donna');
+player.onended();
+need(app.state.txHearing === '' && sv().txSpk, 'when it finishes by itself: back to the speaker');
+const blobs = () => player.played.filter((s) => s.startsWith('blob:')).length;
+const blobs0 = blobs();
+sayGate = new Promise((r) => { open = r; });
+const first = sp.speaker(app, 'a', 'First', 'mp');
+await tick();
+const second = sp.speaker(app, 'b', 'Second', 'mp');
 open(); sayGate = null;
 await first; await second;
-need(app.state.txHearing === 'b' && player.played.filter((s) => s.startsWith('blob:')).length === 2, 'another text stops the first and reads the second only');
+need(app.state.txHearing === 'b' && blobs() === blobs0 + 1, 'another speaker stops the first and reads the second only');
 need(JSON.parse(fetched[fetched.length - 1].o.body).agent === 'moneypenny', 'her id on the server');
 sp.stopReading(app);
 app = makeApp();
 sp.click(app, 'textsChat'); await settle();
 const before = fetched.length;
-await sp.hear(app, 'c', 'Third', 'donna');
+await sp.speaker(app, 'c', 'Third', 'donna');
 need(fetched.length === before && !app.state.txHearing, 'nothing is read out while he talks into a box');
 sp.stopAll(app);
 need(!app.state.txTalkPhase, 'a call starting stops the recording');
 
-// ---------------------------------------------------------------- hearing during a call: muted meanwhile
+// ---------------------------------------------------------------- hearing during a call: muted while it plays
 const mutes = [];
 sp.env.mute = (a, m) => { mutes.push(m); a.state.muted = m; };
 const { callHooks } = await import(path.join(ROOT, 'web', 'logic', 'call.js'));
 app = makeApp({ onCall: true, muted: false });
-await sp.hear(app, 'd', 'Fourth', 'donna');
+await sp.speaker(app, 'd', 'Fourth', 'donna');
 need(app.state.txHearing === 'd' && !app.said.length, 'her line is read out during a call');
-need(mutes.join() === 'true' && app.state.muted === true, 'he is muted while it reads, as with the Mute button');
+need(mutes.join() === 'true' && app.state.muted === true, 'he is muted while it plays, as with the Mute button');
+sp.speaker(app, 'd', 'Fourth', 'donna');
+need(app.state.muted === false && mutes.join() === 'true,false', 'paused: the mute goes back');
+sp.speaker(app, 'd', 'Fourth', 'donna');
+need(app.state.muted === true && mutes.join() === 'true,false,true', 'carried on: muted again');
 player.onended();
-need(app.state.txHearing === '' && app.state.muted === false && mutes.join() === 'true,false', 'when it ends, the mute goes back: open again');
+need(app.state.txHearing === '' && app.state.muted === false && mutes.join() === 'true,false,true,false', 'when it ends, the mute goes back: open again');
 mutes.length = 0;
 app = makeApp({ onCall: true, muted: true });
-await sp.hear(app, 'e1', 'Fifth', 'donna');
-await sp.hear(app, 'e1', 'Fifth', 'donna');
+await sp.speaker(app, 'e1', 'Fifth', 'donna');
+sp.stopReading(app);
 need(app.state.muted === true && !app.state.txHearing, 'already muted stays muted once it is stopped');
 mutes.length = 0;
 app = makeApp({ onCall: true, muted: false });
-await sp.hear(app, 'f1', 'One', 'pepper');
-await sp.hear(app, 'f2', 'Two', 'pepper');
+await sp.speaker(app, 'f1', 'One', 'pepper');
+await sp.speaker(app, 'f2', 'Two', 'pepper');
 need(app.state.txHearing === 'f2' && mutes.join() === 'true', 'another line switches without opening the mic in between');
 callHooks.byHand();
 need(!app.state.txHearing && mutes.join() === 'true', 'his own press on Mute wins: the reading stops and nothing is put back');
@@ -179,18 +208,14 @@ mutes.length = 0;
 const real = sp.env.fetch;
 sp.env.fetch = async () => { throw new Error('away'); };
 app = makeApp({ onCall: true, muted: false });
-await sp.hear(app, 'g', 'Six', 'donna');
+await sp.speaker(app, 'g', 'Six', 'donna');
 sp.env.fetch = real;
 need(app.state.muted === false && mutes.join() === 'true,false' && app.said[0] === sp.WORDS.away, 'a reading that fails puts the mute back');
-const lines = callHooks.hearLine(app, app.state, 'call:1:0', 'Hi', 'donna', '#123456');
-need(typeof lines.txHear === 'function' && lines.txCur === 'pointer', 'her lines on the call can be tapped');
+const lines = callHooks.hearLine(app, app.state, 'call:1:0', 'Hi', 'donna');
+need(lines.txHearOn && typeof lines.txPlay === 'function', 'her lines on the call have a speaker');
 app = makeApp({ onCall: true });
 sp.click(app, 'textsChat'); await settle();
 need(!app.state.txTalkPhase && app.said[0] === sp.WORDS.onCall, 'talking into a box is still refused during a call');
-const link = { target: { closest: (s) => (s === 'a' ? {} : null) } };
-app = makeApp();
-await sp.hear(app, 'e', 'Fifth', 'donna', link);
-need(!app.state.txHearing, 'a tap on a link in her text opens the link, it is not read out');
 
 console.log();
 console.log(fails.length ? 'FAILED: ' + fails.join('; ') : 'All passed.');

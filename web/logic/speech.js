@@ -4,9 +4,9 @@
 // past the call's hold time (HOLD_MS) it listens until he lets go. The start of talking gets the
 // call's buzz and low sound. When it stops, the clip goes to POST api/hear and the text goes into
 // the box after what's there, as if typed: nothing is sent until he presses Send.
-// Listen: a tap on one of her texts (or one of her lines in a past call) reads it out in her voice
-// (POST api/say, the voice picked for her on this device). A tap again stops it; another text
-// stops the first. Never his own texts.
+// Listen: the speaker under one of her texts (or her lines in a past or live call) reads it out in
+// her voice (POST api/say, the voice picked for her on this device); it turns into Pause / Carry on
+// with Stop beside it. Another text's speaker stops the first. Never his own texts.
 // One recording and one reading at a time. No recording while a call is on this page; a reading on a
 // call mutes him the way the Mute button does, and puts the mute back afterwards (MUTE_AFTER).
 // Both endpoints take plain fetch (see API.md): api.js speaks JSON only.
@@ -79,7 +79,7 @@ export const env = {
 // ---------------------------------------------------------------- the one recording and the one reading
 
 export const rt = { box: '', phase: '', turn: 0, stream: null, rec: null, chunks: [], pressId: null, holdT: null, held: false,
-  eaten: false, hooked: false, reading: '', readTurn: 0, player: null, url: '', readCall: false, muteWas: null, app: null };
+  eaten: false, hooked: false, reading: '', hearState: '', readTurn: 0, player: null, url: '', readCall: false, muteWas: null, app: null };
 
 const show = (app, box, phase) => {
   rt.box = phase ? box : ''; rt.phase = phase;
@@ -266,7 +266,7 @@ export function muteBack(app) {
 // He pressed Mute or the space bar himself: his press wins, nothing is put back, and the reading stops.
 callHooks.byHand = () => { rt.muteWas = null; if (rt.reading) stopReading(rt.app); };
 // Her lines on the call (call.js's tLines) are tapped the same way as her texts.
-callHooks.hearLine = (app, st, key, text, k, accent) => hearVals(app, st, key, text, k, accent);
+callHooks.hearLine = (app, st, key, text, k) => hearVals(app, st, key, text, k);
 
 // keep: another line takes over, so the mute held stays held.
 export function stopReading(app, keep) {
@@ -276,25 +276,38 @@ export function stopReading(app, keep) {
   if (p) { try { p.onended = null; p.pause(); p.removeAttribute('src'); p.load(); } catch (e) { /* stopped */ } }
   if (rt.url) { try { URL.revokeObjectURL(rt.url); } catch (e) { /* gone */ } rt.url = ''; }
   const was = rt.reading;
-  rt.reading = '';
-  if (was && app && app.state.txHearing) app.setState({ txHearing: '' });
+  rt.reading = ''; rt.hearState = '';
+  if (was && app && app.state.txHearing) app.setState({ txHearing: '', txHearState: '' });
 }
-// Whether a tap on a text is a tap to hear it: not on a link, not the end of selecting words.
-export function isHearTap(e) {
-  if (!e) return true;
-  const t = e.target;
-  if (t && t.closest && t.closest('a')) return false;
-  try {
-    const sel = typeof getSelection !== 'undefined' ? getSelection() : null;
-    if (sel && !sel.isCollapsed && String(sel).trim() && e.currentTarget && e.currentTarget.contains(sel.anchorNode)) return false;
-  } catch (x) { /* no selection */ }
-  return true;
+const showHear = (app, key, state) => { rt.hearState = state; app.setState({ txHearing: key, txHearState: state }); };
+// Pause where it is; on a call the mute goes back meanwhile.
+export function pauseReading(app) {
+  if (!rt.reading || rt.hearState !== 'playing') return;
+  try { rt.player.pause(); } catch (e) { /* paused */ }
+  muteBack(app);
+  showHear(app, rt.reading, 'paused');
+}
+// Carry on from where it was paused; on a call he is muted again.
+export function resumeReading(app) {
+  if (!rt.reading || rt.hearState !== 'paused') return;
+  if (app.state.onCall) muteForReading(app);
+  const turn = rt.readTurn;
+  showHear(app, rt.reading, 'playing');
+  let q;
+  try { q = rt.player.play(); } catch (x) { q = Promise.reject(x); }
+  if (q && q.catch) q.catch(() => { if (turn === rt.readTurn) { stopReading(app); app.say(WORDS.readFailed); } });
+}
+// The speaker button: start; while it plays, pause; while paused, carry on. Busy: nothing.
+export function speaker(app, key, text, k) {
+  if (rt.reading === key) {
+    if (rt.hearState === 'playing') pauseReading(app);
+    else if (rt.hearState === 'paused') resumeReading(app);
+    return undefined;
+  }
+  return hear(app, key, text, k);
 }
 // key: which text (one at a time), k: whose voice.
-export async function hear(app, key, text, k, e) {
-  if (!isHearTap(e)) return;
-  if (e && e.detail > 1) { if (rt.reading === key) stopReading(app); return; } // a double click selects a word
-  if (rt.reading === key) { stopReading(app); return; }
+export async function hear(app, key, text, k) {
   stopReading(app, true);
   if (rt.phase) { muteBack(app); return; } // while he talks into a box nothing is read out (it would be heard)
   const words = sayable(text);
@@ -307,7 +320,7 @@ export async function hear(app, key, text, k, e) {
   try { p.src = silence(); const q = p.play(); if (q && q.catch) q.catch(() => {}); } catch (x) { /* fine without */ }
   const turn = ++rt.readTurn;
   rt.reading = key;
-  app.setState({ txHearing: key });
+  showHear(app, key, 'busy');
   const voice = voiceOf(k, env.store);
   let r;
   try {
@@ -325,6 +338,7 @@ export async function hear(app, key, text, k, e) {
   rt.url = URL.createObjectURL(blob);
   p.onended = () => { if (turn === rt.readTurn) stopReading(app); };
   p.src = rt.url;
+  showHear(app, key, 'playing');
   try { await p.play(); } catch (x) { if (turn === rt.readTurn) { stopReading(app); app.say(WORDS.readFailed); } }
 }
 
@@ -356,9 +370,12 @@ export function talkVals(app, st, live) {
   }
   return out;
 }
-// A text of hers that can be heard: its handler and how it looks while it's read out.
-export function hearVals(app, st, key, text, k, accent) {
-  const on = st.txHearing === key;
-  return { txHear: (e) => hear(app, key, text, k, e), txCur: 'pointer', txRing: on ? '2px solid ' + accent : 'none' };
+// A text of hers that can be read out: the speaker under it, which turns into Pause (or Carry on) with
+// Stop beside it while it reads. Busy (dimmed) while the server makes the sound.
+export function hearVals(app, st, key, text, k) {
+  const ph = st.txHearing === key ? (st.txHearState || 'busy') : '';
+  return { txHearOn: true, txPlay: () => speaker(app, key, text, k), txStop: () => stopReading(app),
+    txSpk: ph === '' || ph === 'busy', txPause: ph === 'playing', txResume: ph === 'paused', txStopOn: ph === 'playing' || ph === 'paused',
+    txPlayLabel: ph === 'playing' ? 'Pause' : ph === 'paused' ? 'Carry on' : 'Read this out', txBusy: ph === 'busy' ? 'true' : 'false', txOp: ph === 'busy' ? '0.45' : '1' };
 }
-export const NO_HEAR = { txCur: 'auto', txRing: 'none' };
+export const NO_HEAR = { txHearOn: false };
