@@ -37,16 +37,20 @@ export async function load(app) {
 }
 
 export const enter = { lists: (app) => load(app), todo: (app) => load(app), donna: (app) => load(app) };
+// live: what each screen re-reads by itself every few seconds while it's shown (app.js liveTick), so a change
+// made elsewhere (a call, a text, the other computer) shows without opening the screen again.
+export const live = { lists: load, bucketItem: load, subItem: load, todo: load, home: load, donna: load };
 
 // A change: shown at once (patch), then the lists as the server has them, with the words it
-// said and its Undo. A refusal puts the server's lists back and says why.
-async function send(app, body, patch) {
+// said and its Undo. A refusal puts the server's lists back and says why. where: a few words
+// on where it went, after what the server said ("It's under Ticked off now.").
+async function send(app, body, patch, where) {
   if (patch) app.setData('lists', (d) => (d && Array.isArray(d.lists) ? patch(JSON.parse(JSON.stringify(d))) || d : d));
   try {
     const d = await app.api.post('api/lists', body, 'lists');
     if (d && Array.isArray(d.lists)) app.setData('lists', d);
     const undo = d && d.undo ? () => send(app, { do: 'undo' }) : null;
-    if (d && d.said) app.say(d.said, undo);
+    if (d && d.said) app.say(d.said + (where ? ' ' + where : ''), undo);
     return d;
   } catch (err) {
     app.say(err && err.status === 0 ? 'Couldn’t reach HQ. Try again.' : ((err && err.message) || 'Couldn’t change the list. Try again.'));
@@ -76,6 +80,8 @@ function blocking(it) {
   return n;
 }
 const stop = (e) => { if (e && e.stopPropagation) e.stopPropagation(); };
+// Where a ticked one went, in the words of the section it lands in, so it doesn't read as gone.
+const WENT_TICKED = 'It’s under Ticked off now.', WENT_DONE = 'It’s under Done or let go now.';
 // Half ticked: everything under it is ticked off (done), the item itself not yet. It never ticks itself: it
 // shows half and waits for its own tick.
 const halfTicked = (it) => it.state === 'open' && (it.sub || []).some((s) => s.state === 'done') && blocking(it) === 0;
@@ -151,7 +157,7 @@ function realVals(st, ctx, D) {
     if (e && e.stopPropagation) e.stopPropagation();
     const to = it.state === 'done' ? 'open' : 'done';
     if (to === 'done' && blocking(it)) return;  // not yet: something under it is still open
-    send(app, { do: to, item: it.id }, (x) => patchItem(x, key, it.id, (y) => { y.state = to; }));
+    send(app, { do: to, item: it.id }, (x) => patchItem(x, key, it.id, (y) => { y.state = to; }), to === 'done' ? WENT_DONE : '');
   };
   // off: its tick can't be pressed yet (the design's disabled control: off, at 0.4)
   const held = (it) => it.state === 'open' && blocking(it) > 0;
@@ -168,17 +174,18 @@ function realVals(st, ctx, D) {
   };
   const bp = part(B), wp = part(W);
 
-  // The groceries, in their own order. A tap ticks one off; one with something open under it (a
-  // recipe) opens instead, and its tick waits. The ticked-off ones A to Z: a tap brings one back,
-  // with everything under it.
+  // The groceries, in their own order. A tap ticks a plain one off; one with things under it (a
+  // recipe) opens on a tap, whatever their state, and only its circle ticks it (it waits while
+  // something under it is open). The ticked-off ones A to Z: a tap brings one back, with
+  // everything under it.
   const G = listOf(d, 'groceries');
   const gAll = G ? G.items : [];
   const gOpen = gAll.filter((x) => x.state === 'open');
   const gOff = gAll.filter((x) => x.state !== 'open').sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
   const groceries = gOpen.map((it) => {
     const open = openMain('groceries', it), wait = held(it);
-    const toggle = (e) => { stop(e); if (!wait) send(app, { do: 'done', item: it.id }, (x) => patchItem(x, 'groceries', it.id, (y) => { y.state = 'done'; })); };
-    const tap = wait ? open : toggle;
+    const toggle = (e) => { stop(e); if (!wait) send(app, { do: 'done', item: it.id }, (x) => patchItem(x, 'groceries', it.id, (y) => { y.state = 'done'; }), WENT_TICKED); };
+    const tap = (it.sub || []).length ? open : toggle;
     return Object.assign({ id: it.id, name: it.name, meta: groMeta(it), toggle, tap, off: wait, op: wait ? 0.4 : 1,
       open: (e) => { stop(e); open(); },
       tickAria: wait ? 'Tick off what’s under ' + it.name + ' first' : halfTicked(it) ? 'Everything under ' + it.name + ' is ticked off. Tick it off' : 'Tick off ' + it.name,
@@ -224,7 +231,7 @@ function realVals(st, ctx, D) {
   const linkRows = (it ? it.links || [] : []).map((u, i) => ({ t: u.replace(/^https?:\/\/(www\.)?/, ''), href: u, remove: () => send(app, { do: 'unlink', item: it.id, url: String(i + 1) }) }));
   const gro = key === 'groceries';
   const subs = subsShown.map((s) => Object.assign({ id: s.id, name: s.name, meta: gro ? groMeta(s) : metaOf(s), off: held(s), op: held(s) ? 0.4 : 1,
-    toggle: () => { if (!held(s)) send(app, { do: s.state === 'open' ? 'done' : 'open', item: s.id }, (x) => patchItem(x, key, s.id, (y) => { y.state = y.state === 'open' ? 'done' : 'open'; })); } }, tick(s.state !== 'open'), half(s)));
+    toggle: () => { if (!held(s)) send(app, { do: s.state === 'open' ? 'done' : 'open', item: s.id }, (x) => patchItem(x, key, s.id, (y) => { y.state = y.state === 'open' ? 'done' : 'open'; }), s.state === 'open' ? (gro ? WENT_TICKED : WENT_DONE) : ''); } }, tick(s.state !== 'open'), half(s)));
   const openSub = (e) => {
     const id = e && e.currentTarget && e.currentTarget.dataset ? e.currentTarget.dataset.id : '';
     if (!id || !it) return;
@@ -290,7 +297,7 @@ function realVals(st, ctx, D) {
         kindChips,
         doneLabel: it && it.state !== 'open' ? (gro ? 'Put it back' : 'Open again') : (gro ? 'Tick it off' : 'Done'),
         doneOff: !!it && held(it), doneOp: it && held(it) ? 0.4 : 1,
-        doneTap: () => it && !held(it) && send(app, { do: it.state === 'open' ? 'done' : 'open', item: it.id }),
+        doneTap: () => it && !held(it) && send(app, { do: it.state === 'open' ? 'done' : 'open', item: it.id }, null, it.state === 'open' ? (gro ? WENT_TICKED : WENT_DONE) : ''),
         canLetGo: !!it && !gro && it.state !== 'dropped', letGoTap: () => it && send(app, { do: 'drop', item: it.id }),
         canMove: !!it, moveUp: () => it && send(app, { do: 'move', item: it.id, to: 'up' }), moveDown: () => it && send(app, { do: 'move', item: it.id, to: 'down' }),
         sub

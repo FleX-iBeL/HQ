@@ -1,7 +1,7 @@
 // The app's one component: it merges the areas. The conventions an area follows (start,
 // vals, WIRED, demo, load, enter, card, methods) are at the top of logic/core.js and in
 // WIRING.md. This file only gathers them; nobody wiring an area needs to edit it.
-import { DCLogic } from './engine.js';
+import { DCLogic, rendersHeld } from './engine.js';
 import { api } from './api.js';
 import * as core from './logic/core.js';
 import * as call from './logic/call.js';
@@ -18,6 +18,15 @@ import * as gestures from './logic/gestures.js';
 export const AREAS = { call, texts, agenda, todo, lists, inbox, pepper, mp, settings };
 // Whose card text each agent shows (kicker, headline, sub, line).
 const CARDS = { donna: agenda, pepper, mp };
+
+// Live: what's on screen is read again by itself while the page is shown, so a change made elsewhere (a call, a
+// text, an agent, the other computer) shows within a few seconds without opening the screen again. Each area
+// says per screen what it reads (its `live`); the texts area's chats keep their own polls, and its past calls use
+// their enter. The screen's own data every LIVE_MS; on home and the spaces, which add up several areas, every
+// LIVE_HOME_EVERY-th time. An answer that brings nothing new causes no render (setData).
+const LIVE_MS = 5000, LIVE_HOME_EVERY = 3;
+const LIVE_SPACES = ['home', 'donna', 'pepper', 'mp'];
+const ENTER_LIVE = { texts: ['pastCalls'] };
 
 const plain = (v) => v && typeof v === 'object' && !Array.isArray(v);
 // An agent's space rows from several areas: a list as one area gives it, and the keyed rows of
@@ -76,7 +85,55 @@ export class Component extends DCLogic {
     this.state = startState(this.props.design);
     this.device = this.props.device || 'phone';
     this.demoMode = !!this.props.demo;
-    this.api = api;
+    this.api = this.trackPosts(api);
+  }
+  // The api with every change (POST) counted: how many are on their way, and a number that moves when one starts
+  // or ends, so a live read that crossed a change never puts the old data back.
+  trackPosts(base) {
+    const self = this;
+    self._postSeq = self._postSeq || 0; self._posts = self._posts || 0;
+    return Object.create(base, { post: { value: (path, body, tag) => {
+      self._postSeq++; self._posts++;
+      const done = () => { self._posts--; self._postSeq++; self._postEnd = Date.now(); };
+      const p = base.post(path, body, tag);
+      p.then(done, done);
+      return p;
+    } } });
+  }
+  // Not now: hidden, a change on its way or just landed, a sheet open, a drag or a gesture under the finger, or
+  // something being typed or edited (a box with text in it; an empty add box doesn't count).
+  liveBusy() {
+    const st = this.state;
+    if (this.demoMode || (typeof document !== 'undefined' && document.hidden)) return true;
+    if (this._posts > 0 || Date.now() - (this._postEnd || 0) < 1500) return true;
+    if (st.sheet || rendersHeld()) return true;
+    const el = typeof document !== 'undefined' ? document.activeElement : null;
+    if (el && el.closest && el.closest('[contenteditable]')) return true;
+    if (el && el.closest && el.closest('input, textarea, select') && (el.value || '') !== '') return true;
+    return false;
+  }
+  // One look: the reads of the screen that's shown (with home, when that's home or a space). A read whose answer
+  // comes after a change was sent is dropped; one area's read waits for its last one.
+  liveTick(home) {
+    if (this.liveBusy()) return [];
+    const screen = this.state.screen, seq = this._postSeq;
+    const guarded = new Proxy(this, { get: (t, k) => {
+      if (k === 'setData') return (name, patch) => { if (t._postSeq === seq && !t._posts) t.setData(name, patch); };
+      const v = t[k];
+      return typeof v === 'function' ? v.bind(t) : v;
+    } });
+    this._liveRun = this._liveRun || {};
+    const ran = [];
+    for (const a of Object.values(AREAS)) {
+      if (!this.isReal(a) || this._liveRun[a.NAME] || (this._loading && this._loading[a.NAME])) continue;
+      let fn = a.live && a.live[screen];
+      if (!fn && (ENTER_LIVE[a.NAME] || []).includes(screen) && a.enter) fn = a.enter[screen];
+      if (!fn || (LIVE_SPACES.includes(screen) && !home)) continue;
+      this._liveRun[a.NAME] = true;
+      ran.push(a.NAME);
+      Promise.resolve().then(() => fn(guarded)).catch(() => { /* the next look tries again */ }).then(() => { this._liveRun[a.NAME] = false; });
+    }
+    return ran;
   }
   // Real data only for an area that is wired, and never in demo mode.
   isReal(a) { return !!a.WIRED && !this.demoMode; }
@@ -151,7 +208,8 @@ export class Component extends DCLogic {
         else if (st.incoming) return;
         else if (st.screen !== 'home') { e.preventDefault(); this.back(); }
       });
-      document.addEventListener('visibilitychange', () => { if (!document.hidden) { this.setState({ clockNow: Date.now() }); this.loadAll(false); } });
+      document.addEventListener('visibilitychange', () => { if (!document.hidden) { this.setState({ clockNow: Date.now() }); this.loadAll(false); this.liveTick(true); } });
+      if (!this.demoMode) { let n = 0; this._liveTimer = setInterval(() => { n++; this.liveTick(n % LIVE_HOME_EVERY === 0); }, LIVE_MS); }
       // Outside demo mode the offline state is the real one; the review switch is demo only.
       api.onOffline((off) => { if (!this.demoMode) { this.setState({ offline: off }); if (!off) this.loadAll(true); } });
       if (!this.demoMode && api.offline) this.setState({ offline: true });

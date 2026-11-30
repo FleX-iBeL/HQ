@@ -84,6 +84,8 @@ export function rerenderAll() { for (const r of [...mounted]) r(); }
  * the nodes under the finger. A direct render() or rerenderAll() still runs. Holds nest. */
 let holds = 0;
 const waiting = new Set();
+/* rendersHeld(): whether something holds renders now (a drag or a gesture under the finger). */
+export function rendersHeld() { return holds > 0; }
 export function holdRenders() {
   holds++;
   let done = false;

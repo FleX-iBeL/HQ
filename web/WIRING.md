@@ -38,6 +38,7 @@ The core owns these files, and nobody else edits them: `logic/core.js`, `logic/u
   export async function load(app) { app.setData('todo', await app.api.get('api/todo')); }
   ```
 - `export const enter = { todoList: (app) => … }` runs when that screen opens. Use it for data that must be fresh on entry.
+- `export const live = { todoList: (app) => … }` is what that screen reads again by itself while it's shown (app.js `liveTick`): every 5 seconds for the screen's own data, every 15 on home and the spaces (`home`, `donna`, `pepper`, `mp`). It never runs while the page is hidden, a change (POST) is on its way or just landed, a sheet is open, renders are held (a drag, a gesture), or a box with text in it has the focus; a read whose answer comes after a change was sent is dropped. Keep it to plain reads (GET, then `setData`): an answer with nothing new causes no render.
 - Both `load` and `enter` only run for a wired area outside demo mode. The made-up app stays available with `?demo=1`.
 - Talk to the server only through `app.api` (`api.js`):
   - `api.get(path)` and `api.post(path, body, tag)`. `tag` is the `x-hq` header the server asks for on changes: `todo`, `calendar`, `notes`, `features`, `weather`, `games`, …

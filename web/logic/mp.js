@@ -104,6 +104,9 @@ export const enter = {
     if (pick) openSession(app, pick);
   }
 };
+// live: what each screen re-reads by itself every few seconds while it's shown (app.js liveTick), so a change
+// made elsewhere (a call, a text, the other computer) shows without opening the screen again.
+export const live = { handovers: (app) => read(app, 'handovers'), planning: (app) => read(app, 'planning'), sessions: (app) => read(app, 'sessions'), mp: (app) => read(app, 'handovers') };
 
 // ---- words and times --------------------------------------------------------------------
 

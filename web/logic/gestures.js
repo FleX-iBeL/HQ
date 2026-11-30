@@ -281,7 +281,9 @@ function up(e) {
   }
   setTimeout(() => { eatClick = false; }, 0);
 }
-function cancel(e) { if (g && e.pointerId === g.id) { const was = g; g = null; if (was.run) was.run.end(false); else restore(q('stage')); } }
+// A gesture the browser took over (pointercancel) puts its click eater down too, else the next tap anywhere (an
+// Undo, a tick) would be swallowed.
+function cancel(e) { if (g && e.pointerId === g.id) { const was = g; g = null; if (was.run) was.run.end(false); else restore(q('stage')); setTimeout(() => { eatClick = false; }, 0); } }
 // A tap on what opens or closes her space moves the same way.
 function click(e) {
   if (eatClick) { eatClick = false; e.preventDefault(); e.stopPropagation(); return; }

@@ -52,6 +52,9 @@ export const enter = {
   todoList: (app) => { app.setState({ todoFilter: savedFilter() }); return load(app); },
   lists: (app) => load(app)
 };
+// live: what each screen re-reads by itself every few seconds while it's shown (app.js liveTick), so a change
+// made elsewhere (a call, a text, the other computer) shows without opening the screen again.
+export const live = { todo: load, todoList: load, todoItem: load, home: load, donna: load };
 
 // A change: shown at once (patch), then the list as the server has it, with its words and
 // its Undo (undone: what to do once the undo went through). A refusal puts the server's list
@@ -177,6 +180,9 @@ function drag(row, pointer, y, done) {
     document.removeEventListener('pointermove', move, true); document.removeEventListener('pointerup', up, true); document.removeEventListener('pointercancel', cancel, true);
     cancelAnimationFrame(d.raf);
     dragging = null;
+    // the click that ends a long press is eaten; a touch drag often ends with none, so the eater is put down
+    // a moment after (a late click still lands in it), else it would swallow the next tap anywhere (an Undo, a tick)
+    setTimeout(() => { eatClick = false; }, 350);
   };
   const clear = () => {
     for (const r of rows) { r.style.transition = ''; r.style.transform = ''; }

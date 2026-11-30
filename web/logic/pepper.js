@@ -39,6 +39,11 @@ export const enter = {
   game: (app) => fetchSome(app, ['games']),
   pepper: (app) => fetchSome(app, ['coaching', 'games', 'calls'])
 };
+// live: what each screen re-reads by itself every few seconds while it's shown (app.js liveTick), so a change
+// made elsewhere (a call, a text, the other computer) shows without opening the screen again.
+const liveOf = (which) => (app) => fetchSome(app, which);
+export const live = { map: liveOf(['coaching']), layer: liveOf(['coaching']), checkin: liveOf(['coaching']), games: liveOf(['games']), game: liveOf(['games']),
+  pepper: liveOf(['coaching', 'games', 'calls']), home: liveOf(['coaching', 'games']) };
 
 // ---- small helpers ------------------------------------------------------------------------
 

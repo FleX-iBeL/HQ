@@ -28,6 +28,9 @@ async function fetchMail(app) {
 }
 export async function load(app) { await Promise.all([fetchNotes(app), fetchMail(app)]); }
 export const enter = { notes: fetchNotes, mail: fetchMail };
+// live: what each screen re-reads by itself every few seconds while it's shown (app.js liveTick), so a change
+// made elsewhere (a call, a text, the other computer) shows without opening the screen again.
+export const live = { mail: fetchMail, notes: fetchNotes, home: load, donna: load };
 
 // A change to the notes: shown at once, then the server's answer (or back as it was, and said).
 async function notesChange(app, body, patch, fail) {

@@ -47,6 +47,10 @@ export async function load(app) {
 }
 // Opening the agenda asks Google again when HQ's copy is older than a quarter of an hour (the server decides).
 export const enter = { agenda: (app) => { polls = 0; return fetchCal(app, true); } };
+// live: what each screen re-reads by itself every few seconds while it's shown (app.js liveTick), so a change
+// made elsewhere (a call, a text, the other computer) shows without opening the screen again.
+const liveCal = (app) => fetchCal(app, false);
+export const live = { agenda: liveCal, appt: liveCal, agendaFilter: liveCal, home: (app) => Promise.all([liveCal(app), fetchCoaching(app)]), donna: (app) => Promise.all([liveCal(app), fetchCoaching(app)]) };
 
 // A change: show it at once, send it, then take the server's answer (or put it back and say so).
 async function change(app, path, body, patch, fail) {
