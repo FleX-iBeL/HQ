@@ -5,6 +5,10 @@ What was added and changed in each version of HQ, newest first. The small grey v
 ## Coming next
 
 - The Mac app is only HQ now. The old bar across the top (the watchdog dog, the Call, Status and texts tabs, the zoom buttons) is gone: everything it led to lives inside HQ itself. You move the window by its top edge like any Mac app, a new text still gives a Mac notification and a number on the Dock icon, and Turn everything on is in the View menu. An update rebuilds the Mac app by itself.
+- Groceries can hold other groceries, the way the bucketlist and the wishlist hold sub-items. Put a recipe on the list, open it with the arrow on its row and add its ingredients under it, a few at once with commas; then tick them off one by one in the shop. The recipe ticks off once everything under it is ticked, and putting it back from Ticked off brings all its ingredients back too, so you can tick off what you already have at home.
+- Something you add to the groceries that's already in Ticked off comes back from there instead of being added a second time. Your agents do the same when you ask them to put something on the groceries.
+- On every list, an item with sub-items can only be ticked off, or marked done, once everything under it is (something you let go doesn't hold it up). Until then its tick shows faded and can't be pressed.
+- Your groceries move over by themselves the first time you open your lists: everything on them and in Ticked off, with how often and when you last bought each one and its notes. Your to-do file keeps one line saying where they went.
 
 ## 1.2.0 · 27 November 2026
 

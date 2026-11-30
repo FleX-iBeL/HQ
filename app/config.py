@@ -221,7 +221,10 @@ let go, move it there. Use the list's commands, so every change keeps its column
 log: python3 "{HQ}/app/todo.py" (the list in a few lines, each item with its id), add LIST "WHAT" [--notes "their \
 words"] [--deadline "…"] [--type active|passive] [--for "who"], done ITEM ["note"], letgo ITEM "why", move ITEM LIST, \
 undo --by the same (your own last change); a grocery that's bought is tick ITEM (onto the groceries' own ticked-off list, not done), and untick ITEM puts \
-it back; order ITEM N puts it at place N in its own list (1 is the top), rename ITEM "NEW NAME" gives it a new name \
+it back, with everything under it; to put something on the groceries, add groceries "WHAT": one that's ticked off comes back from there \
+instead of being added twice, one that's on already stays; a recipe is a grocery with its ingredients under it (the lists \
+script below: add "milk, eggs" --list groceries --under RECIPE), and it can only be ticked off once everything under it \
+is (unticking one under it puts the recipe back too); order ITEM N puts it at place N in its own list (1 is the top), rename ITEM "NEW NAME" gives it a new name \
 and keeps the rest of its row (H231); plan ITEM BLOCK links it by hand to a block in the calendar (H243: blocks lists the blocks coming up with their ids; BLOCK is that id, or a few words of the block's title with a day and a time), one block can hold several items, and unplan ITEM takes the link off; never by title by itself, only when {user} says which block (on Friday mornings the week is planned this way); repeat ITEM "RULE" makes it come back by itself when it's ticked off (H245: every week, every month on the 26th, every quarter, every year, or every month, the Friday before the 26th; done then brings it back on its own list with the next date as its deadline, the answer says when; let go stops it; repeat ITEM off takes it off), when {user} says something keeps coming back, like a tax return or the rent; the list shows each planned item's block with its time now; several at once in one add give one item each (one per line, or commas on the groceries); add --by "<who you are>, on a call" (or "in the chat"). LIST is a number, a few words of a list's name, or \
 important urgent, important not urgent, urgent, neither, wishlist, groceries; ITEM is an id or a few words of it. A \
 longer story in their own words goes under the details in the file, as where-things-go.md says. The mail check \
@@ -249,8 +252,8 @@ with Claude Code."""
 
 # The bucketlist and the wishlist (25 November 2026), in the user's words: "i want to build a new feature called
 # bucketlist. this way i can set sort of mini goals that i want to achieve." On every full call and in the texts.
-LISTS_RULE = """- The bucketlist and the wishlist: {user}'s own, in the workspace's HQ/lists.json, shown in the app (in \
-To-do). The bucketlist is for things to live or get (an experience, a product, a service); the wishlist for things to \
+LISTS_RULE = """- The bucketlist, the wishlist and the groceries: {user}'s own, in the workspace's HQ/lists.json, shown in the app (in \
+To-do; the groceries also go through the to-do script's add groceries, tick and untick). The bucketlist is for things to live or get (an experience, a product, a service); the wishlist for things to \
 buy. An item can have a price (once, a month or a year), links, a time goal, the hours it takes, a score from 1 to 5 \
 for how much it brings the life they're building closer, notes, and sub-items as deep as wanted; the totals add up by \
 themselves. When {user} says something to put on one, or a price, a link, a date or a note for an item, keep it \
@@ -260,7 +263,11 @@ URL] [--goal 2027|2027-06|2027-06-14] [--hours N] [--notes "TEXT"], set ITEM FIE
 goal, hours, score, why, notes), link ITEM URL, done ITEM, open ITEM, drop ITEM (let go), move ITEM up|down|top|bottom, \
 under ITEM PARENT|top, undo; ITEM is its id or a few words of its name, and --by "<who you are>, on a call" (or "in \
 the chat"); their words, dictation slips fixed. Never make up a price, a date or a score: a score is theirs, or yours \
-only when they ask what you think, with the why. A wish goes here, not on the to-do list."""
+only when they ask what you think, with the why. A wish goes here, not on the to-do list. On every list an item with \
+sub-items can only be done once everything under it is done or let go (done refuses and says what's open); never tick \
+or finish what's under it for them to get there. On the groceries tick ITEM and untick ITEM are done and open (untick \
+brings back everything under it), and add looks at the ticked-off ones first: it brings one back instead of adding it \
+twice."""
 
 # H214 (19 October 2026, call at 12:07), in the user's words: "if you develop an app, you can connect to it. ... No
 # hidden browser nonsense unless this is actually the way to do it." On every full call and in the direct line's chat.

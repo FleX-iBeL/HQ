@@ -1030,7 +1030,7 @@ if __name__ == "__main__":
         out["undo"] = args[0] != "undo"
         return JSONResponse(out, headers=_NO_CACHE)
 
-    # The bucketlist and the wishlist (lists.py), the workspace's own HQ/lists.json; a fresh install has none. The page
+    # The bucketlist, the wishlist and the groceries (lists.py), the workspace's own HQ/lists.json; a fresh install has none. The page
     # reads them and changes them (x-hq: lists); calls and the texts do the same with the script. Never on a Free-only
     # line; on the backup the main writes it, like the games.
     import lists as _lists
@@ -1040,7 +1040,7 @@ if __name__ == "__main__":
         if config.FREE_ONLY:
             return JSONResponse({"off": "Free", "lists": []}, headers=_NO_CACHE)
         if os.environ.get("HQ_BESIDE") != "1":  # next to the current HQ, that one moves it
-            await asyncio.to_thread(_lists.settle)  # an old wishlist table in the to-do file moves over by itself
+            await asyncio.to_thread(_lists.settle)  # an old wishlist or groceries table in the to-do file moves over by itself
         return JSONResponse(await asyncio.to_thread(_lists.read), headers=_NO_CACHE)
 
     @app.post("/api/lists", include_in_schema=False)
@@ -1060,7 +1060,7 @@ if __name__ == "__main__":
         if do == "undo":
             args = ["undo"]
         elif do == "add" and s("name"):
-            args = ["add", s("name")] + (["--list", s("list", 10)] if s("list") else []) + (["--under", s("under", 40)] if s("under") else [])
+            args = ["add", s("name", 2000)] + (["--list", s("list", 10)] if s("list") else []) + (["--under", s("under", 40)] if s("under") else [])
         elif do == "set" and item and s("field", 20) in _lists.FIELDS:
             args = ["set", item, s("field", 20), s("value", 6000)]
         elif do in ("link", "unlink") and item and s("url", 1000):
@@ -1071,8 +1071,8 @@ if __name__ == "__main__":
             args = ["move", item, s("to", 10)]
         elif do == "under" and item and s("parent", 40):
             args = ["under", item, s("parent", 40)]
-        elif do == "import-wish":
-            args = ["import-wish"]
+        elif do in ("import-wish", "import-groceries"):
+            args = [do]
         else:
             return JSONResponse({"error": "no change asked"}, status_code=400)
         if args[0] != "undo":

@@ -32,6 +32,9 @@ const IGNORE = [
   /^pastGames\.\d+\.(open|id)$/, /^pp(\.|$)/,
   // lists: the items' ids and handlers
   /^(bucket|wish)\.\d+\.id$/, /^bucket\.\d+\.open$/,
+  // the groceries (the lists area's since they hold recipes): a row's tap, and its tick that waits while something
+  // under it is open (off, at 0.4)
+  /^groceries\.\d+\.(tap|off|op)$/,
   // the call: its holes for the real call (timer, messages, hold-to-talk, the typed line, call about this)
   /^cl(\.|$)/,
   // texts: its own holes, continue a call, and the bubbles' item kind

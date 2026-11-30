@@ -18,8 +18,8 @@ A file with an @ in front of its name in CLAUDE.md is loaded in full at the star
 | Hard blocks (no sending email) and the rules hook | `.claude/settings.json` | always |
 | The north star | `vision.md` | @ |
 | Where you stand now: work, health, money, home, people, appointments and their context | `current-situation.md` | @ |
-| Everything to do: tasks, priorities, deadlines, status, done, let go, groceries | `challenges.md` | @ |
-| Your bucketlist and your wishlist: every item with its price, links, time goal, notes and sub-items | `HQ/lists.json` (shown in the app, in To-do) | on demand |
+| Everything to do: tasks, priorities, deadlines, status, done, let go | `challenges.md` | @ |
+| Your groceries, your bucketlist and your wishlist: every item with its notes and sub-items (a recipe and its ingredients), on the bucketlist and the wishlist also its price, links and time goal | `HQ/lists.json` (shown in the app, in To-do) | on demand |
 | Your six-week games: every day ticked or counted, the notes, the diary, each week's look back, the debrief (designed in your map) | `HQ/games.json` (shown in the app) | on demand |
 | What you build on top of HQ yourself (extensions: a connector, a routine, your own kind of text, extra call rules); updates never touch it, and HQ checks it after every update | `HQ/extensions/`, one folder each (how: HQ's `EXTENSIONS.md`) | on demand |
 | Life coaching's check-ins (when each was done) and the coaching line with your agent (shown in the app's Coaching place) | `HQ/coaching.json`, `HQ/coaching-line/` | on demand |

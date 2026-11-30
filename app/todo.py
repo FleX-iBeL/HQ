@@ -35,6 +35,10 @@ through it and tick it back on (can put it on alphabetical order), can be inside
 ticked grocery goes to its own list, "## Groceries ticked off" (made under the groceries when it's first needed, with
 the groceries' own columns), its Last bought set to the day; untick puts it back. The app shows it A to Z.
 
+Since 30 November 2026 the groceries live with the bucketlist and the wishlist (lists.py), where a grocery can hold
+others (a recipe and its ingredients). add to the groceries, tick and untick still work here and go there; an old
+groceries table (and its ticked-off one) moves over by itself, whole, and the file keeps one line saying where.
+
 H231 (22 October 2026), in the user's words: "And i want to be able to move items on my list and rename them", and
 "No I just want to change the order". order puts an item at another place in its own list (the row moves in the
 table, nothing else changes), rename gives it a new name and keeps the rest of its row. Both get their log line and
@@ -314,6 +318,111 @@ def take_wishes(by: str = "", p: Path | None = None) -> int:
     return n
 
 
+def has_grocery_table(p: Path | None = None) -> bool:
+    """Does the to-do file still have a groceries table (or its ticked-off one) of its own? lists.settle() moves them."""
+    try:
+        return any(x["kind"] in ("groceries", "grocoff") for x in parse((p or path()).read_text(encoding="utf8"))["lists"])
+    except OSError:
+        return False
+
+
+def grocery_rows(p: Path | None = None) -> list[dict] | None:
+    """The old groceries tables' rows, for lists.py to move them, in their order: the groceries, then the ticked-off
+    ones. Each with its name, how often, last bought, notes, and every other filled column. None when there's no table."""
+    try:
+        doc = parse((p or path()).read_text(encoding="utf8"))
+    except OSError:
+        return None
+    tables = [x for x in doc["lists"] if x["kind"] in ("groceries", "grocoff")]
+    if not tables:
+        return None
+    out = []
+    for lst in sorted(tables, key=lambda x: x["kind"] == "grocoff"):
+        for it in lst["items"]:
+            r = it["row"]
+            known = {c for c in r if _field({c: "x"}, "often") or _field({c: "x"}, "at") or _field({c: "x"}, "notes")}
+            out.append({"title": it["title"], "often": _field(r, "often"), "bought": _field(r, "at"),
+                        "notes": _field(r, "notes"), "ticked": lst["kind"] == "grocoff",
+                        "fields": [[c, v] for c, v in r.items() if v and c != lst["columns"][0] and c not in known]})
+    return out
+
+
+def take_groceries(by: str = "", p: Path | None = None, expect: set | None = None) -> int:
+    """The old groceries tables taken out of the to-do file, once every row on them is in the lists (expect: their
+    names, lower case): the groceries' heading stays, with one line saying where they are now; the ticked-off one goes
+    whole. Returns how many rows they held, -1 when there was none, -2 when a row isn't in the lists yet (left)."""
+    p = p or path()
+    with _lock:
+        try:
+            before = p.read_text(encoding="utf8")
+        except OSError:
+            return -1
+        doc = parse(before)
+        tables = [x for x in doc["lists"] if x["kind"] in ("groceries", "grocoff") and x["table"]]
+        if not tables:
+            return -1
+        rows = [it for x in tables for it in x["items"]]
+        if expect is not None and any(it["title"].strip().lower() not in expect for it in rows):
+            return -2
+        keep = next((x for x in tables if x["kind"] == "groceries"), tables[0])
+        lines = list(doc["lines"])
+        day = _now().strftime("%Y-%m-%d")
+        for x in sorted(tables, key=lambda t: t["head"], reverse=True):  # from the bottom, so the places above hold
+            if x is keep:
+                lines[x["head"] + 1:x["table"][1]] = ["", f"Moved to the groceries in HQ on {day}: open To-do, then Groceries."]
+            else:
+                start = x["head"] - (1 if x["head"] > 0 and not lines[x["head"] - 1].strip() else 0)
+                del lines[start:x["table"][1]]
+        n, off = len(rows), sum(len(x["items"]) for x in tables if x["kind"] == "grocoff")
+        stamp = _now().strftime("%Y-%m-%d %H:%M")
+        lines = _insert_log(lines, f"- {stamp}: the groceries moved to the groceries in HQ ({n} item{'s' if n != 1 else ''}, "
+                                   f"{off} of them ticked off); the old tables are gone from this file{_by(by)}.")
+        _write(p, before, lines, "the groceries moved to the groceries in HQ", by=by)
+    return n
+
+
+def _groceries_moved() -> bool:
+    """Have the groceries been moved to the lists (lists.py)? Then they're kept there."""
+    try:
+        import lists as _lists
+        return bool((_lists._load().get("moved") or {}).get("groceries"))
+    except Exception:
+        return False
+
+
+def _for_groceries(doc: dict, want: str) -> bool:
+    """Is this the groceries? They live in the lists (lists.py), whether or not the file still has its old table."""
+    w = want.strip().lower().lstrip("#").strip()
+    if "grocer" not in w:
+        return False
+    return not any(w == x["name"].lower() or w == x["key"] for x in doc["lists"] if x["kind"] not in ("groceries", "grocoff"))
+
+
+def _to_lists(cmd: str, item: str, by: str) -> dict:
+    """tick and untick, on the groceries in the lists; the to-do undo of whoever did it takes it back there."""
+    import lists as _lists
+    _lists.settle()
+    r = (_lists.done if cmd == "tick" else _lists.reopen)(item, lst="groceries", by=by)
+    _lists_slot(by, r["said"])
+    return {"ok": True, "said": r["said"], "list": "groceries"}
+
+
+def _lists_slot(by: str, what: str) -> None:
+    """The to-do undo of `by` now means the lists' undo (a grocery changed through here)."""
+    with _lock:
+        try:
+            slots = _undo_slots()
+            slots[by or ""] = {"lists": True, "what": what.rstrip("."),
+                               "seq": max([int(v.get("seq") or 0) for v in slots.values()] + [0]) + 1}
+            u = _undo_file()
+            u.parent.mkdir(parents=True, exist_ok=True)
+            t = u.with_name(f"{u.name}.{os.getpid()}.tmp")
+            t.write_text(json.dumps({"slots": slots}), encoding="utf8")
+            os.replace(t, u)
+        except OSError:
+            pass
+
+
 def read(p: Path | None = None, hide_moved: bool = True) -> dict:
     """What the app shows: the matrix, the lists outside it, every item with its fields and details."""
     p = p or path()
@@ -340,6 +449,8 @@ def read(p: Path | None = None, hide_moved: bool = True) -> dict:
         out.append({"key": lst["key"], "num": lst["num"], "name": lst["name"], "kind": lst["kind"], "items": items})
     if hide_moved and _wish_moved():  # an old wishlist table still in the file: the app shows the new wishlist
         out = [l for l in out if l["kind"] != "wish"]
+    if hide_moved and _groceries_moved():  # the same for old groceries tables: the groceries are in the lists
+        out = [l for l in out if l["kind"] not in ("groceries", "grocoff")]
     return {"lists": out, "log": doc["log"][:12], "how": doc["how"], "file": p.name,
             "changed": int(p.stat().st_mtime), "mail": very_important(), "blocks": blocks()}
 
@@ -652,6 +763,12 @@ def add(lst_want: str, title: str, notes: str = "", deadline: str = "", type_: s
         by: str = "", p: Path | None = None) -> dict:
     p = p or path()
     doc0 = parse(p.read_text(encoding="utf8"))
+    if _for_groceries(doc0, lst_want):  # the groceries live with the lists (lists.py); an old table moves first
+        import lists as _lists
+        _lists.settle()
+        r = _lists.add(title, lst="groceries", who=by, notes=notes)
+        _lists_slot(by, r["said"])
+        return {"ok": True, "said": r["said"], "list": "groceries"}
     if _for_wishlist(doc0, lst_want):  # the wishlist lives with the bucketlist (lists.py); an old table moves first
         import lists as _lists
         _lists.settle()
@@ -763,8 +880,11 @@ def _ensure_ticked_list(p: Path) -> dict:
 
 
 def tick(item: str, by: str = "", p: Path | None = None) -> dict:
-    """F40: a grocery ticked off goes to the groceries' own ticked-off list, not to done."""
+    """F40: a grocery ticked off goes to the groceries' own ticked-off list, not to done. Since the groceries moved,
+    it's ticked off there (lists.py): only once everything under it is."""
     p = p or path()
+    if p == path():
+        return _to_lists("tick", item, by)
     doc = parse(p.read_text(encoding="utf8"))
     gro = [x for x in doc["lists"] if x["kind"] == "groceries"]
     want = item
@@ -781,8 +901,11 @@ def tick(item: str, by: str = "", p: Path | None = None) -> dict:
 
 
 def untick(item: str, by: str = "", p: Path | None = None) -> dict:
-    """F40: back from the ticked-off list onto the groceries."""
+    """F40: back from the ticked-off list onto the groceries. Since the groceries moved, there (lists.py), with
+    everything under it."""
     p = p or path()
+    if p == path():
+        return _to_lists("untick", item, by)
     doc = parse(p.read_text(encoding="utf8"))
     off = [x for x in doc["lists"] if x["kind"] == "grocoff"]
     gro = next((x for x in doc["lists"] if x["kind"] == "groceries"), None)
@@ -1100,6 +1223,17 @@ def undo(by: str | None = None) -> dict:
         if key is None:
             return {"ok": False, "said": "Nothing to undo."}
         u = slots[key]
+        if u.get("lists"):  # a grocery changed through here: the lists' own undo
+            import lists as _lists
+            slots.pop(key, None)
+            try:
+                t = _undo_file().with_name(f"{_undo_file().name}.{os.getpid()}.tmp")
+                t.write_text(json.dumps({"slots": slots}), encoding="utf8")
+                os.replace(t, _undo_file())
+            except OSError:
+                pass
+            r = _lists.undo()
+            return {"ok": r["ok"], "said": r["said"] if not r["ok"] else f"Undone: {u.get('what', 'the last change')}."}
         p = Path(u["file"])
         try:
             now_text = p.read_text(encoding="utf8")
@@ -1453,6 +1587,12 @@ def summary(p: Path | None = None) -> str:
             + (f" (planned {it['planned']['short']}, {it['planned']['title']})" if it.get("planned") else "")
             + (f" (repeats {it['repeats']})" if it.get("repeats") and lst["kind"] not in ("done", "letgo") else "")
             + f" #{it['id']}" for it in items)))
+    if not any(l["kind"] in ("groceries", "grocoff") for l in d["lists"]):  # they're in the lists now
+        try:
+            import lists as _lists
+            out.append(_lists.summary("groceries"))
+        except Exception:
+            pass
     if d.get("mail"):
         out.append(f"Very important mail waiting for an answer: {len(d['mail'])}")
     return "\n".join(out)

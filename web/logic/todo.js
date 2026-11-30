@@ -1,11 +1,12 @@
 // The to-do area (Donna): the four boxes, the full list behind a box, an item (plan it in,
-// comes back, move, let go, tick off, rename), the done and let-go lists, the undo line,
-// groceries and ticked-off groceries (the groceries tab of the lists screen).
+// comes back, move, let go, tick off, rename), the done and let-go lists, the undo line.
+// (The groceries live with the lists since 30 November 2026: the lists area's.)
 // Conventions: see ../WIRING.md. vals(st, ctx, D): D is the demo module or the real data
 // (GET api/todo as the server gives it; changes go to POST api/todo with x-hq: todo).
 import * as demo from './demo/todo.js';
 import { holdRenders, rerenderAll } from '../engine.js';
 import { chip, flip, tick } from './util.js';
+import { load as loadLists } from './lists.js';
 
 export const NAME = 'todo';
 export const WIRED = true;
@@ -260,9 +261,10 @@ function realVals(st, ctx, D) {
     };
   });
   const openCount = listsOf(d).filter((l) => OPEN_KINDS.includes(l.kind)).reduce((n, l) => n + l.items.length, 0);
-  const groceriesL = byKind(d, 'groceries')[0] || null, tickedL = byKind(d, 'grocoff')[0] || null;
+  // the groceries are the lists area's: only whether any are open, for the empty state
+  const groL = st.data && st.data.lists && Array.isArray(st.data.lists.lists) ? st.data.lists.lists.find((x) => x.key === 'groceries') : null;
   const doneL = byKind(d, 'done')[0] || null, letgoL = byKind(d, 'letgo')[0] || null;
-  const empty = !!d && !openCount && !(groceriesL && groceriesL.items.length);
+  const empty = !!d && !openCount && !(groL && groL.items.some((x) => x.state === 'open'));
 
   // The list behind a box, or Done, or Let go
   let l = d ? byKey(d, st.tdList) : null;
@@ -350,19 +352,15 @@ function realVals(st, ctx, D) {
   const pickRows = listsOf(d).filter((x) => !['done', 'letgo', 'grocoff'].includes(x.kind)).map((x) => ({
     a: x.name, b: '', pick: () => { const t = app.state.tdPending; app.setState({ sheet: null, tdPending: '' }); if (t) send(app, { add: t, list: x.key }); }
   }));
+  if (groL && !listsOf(d).some((x) => x.kind === 'groceries')) {  // the groceries, kept with the lists: the server puts it there
+    pickRows.push({ a: 'Groceries', b: '', pick: () => { const t = app.state.tdPending; app.setState({ sheet: null, tdPending: '' }); if (t) send(app, { add: t, list: 'groceries' }).then(() => loadLists(app).catch(() => {})); } });
+  }
   const sheets = {
     pickList: { title: 'Which list?', rows: pickRows },
     plan: { title: 'Plan it in a block', rows: planRows },
     repeat: { title: 'Comes back', rows: repRows },
     move: { title: iClosed ? 'Back on a list' : 'Move to another list', rows: moveRows }
   };
-
-  // Groceries: in the list's own order; ticked off A to Z, and a tap puts one back
-  const gItems = groceriesL ? groceriesL.items : [];
-  const groceries = gItems.map((g) => Object.assign({ id: g.id, name: g.title, toggle: () => send(app, { tick: g.id }, (x) => without(x, g.id)) }, tick(false)));
-  const tItems = tickedL ? tickedL.items.slice().sort((a, b) => a.title.localeCompare(b.title, undefined, { sensitivity: 'base' })) : [];
-  const groTicked = tItems.map((g) => ({ id: g.id, name: g.title, when: g.at ? 'Last bought ' + shortDate(g.at) : '', back: () => send(app, { untick: g.id }, (x) => without(x, g.id)) }));
-  const addGro = (text) => send(app, { add: text, list: groceriesL ? groceriesL.key : 'groceries' });
 
   const rows = { todo: ['To-do', d ? openCount + ' open' : (loading ? '…' : ''), 'todo'] };
   const homeLines = d ? { todo: { t: openCount === 1 ? '1 to-do open' : openCount + ' to-dos open', c: '#0f172a', w: '400' } } : {};
@@ -372,7 +370,7 @@ function realVals(st, ctx, D) {
     agent: { donna: { rows, homeLines } },
     sheets,
     titles: { todoList: listTitle },
-    submit: { todoGro: addGro, todoOverview: (text) => { if (!d) return; app.setState({ tdPending: text, sheet: 'pickList' }); } },
+    submit: { todoOverview: (text) => { if (!d) return; app.setState({ tdPending: text, sheet: 'pickList' }); } },
     values: {
       boxes, item, itemDeco: 'none', tickLabel: 'Tick it off',
       tickItem: () => { if (!it) return; send(app, iGro ? { tick: it.id } : { done: it.id }, (x) => without(x, it.id)); app.back(); },
@@ -384,7 +382,6 @@ function realVals(st, ctx, D) {
       itemDead: (it && it.deadline) || 'None', itemDeadC: it && it.deadline && soon(it.deadline) ? '#b42318' : '#0f172a',
       repeatText: rep ? 'Repeats ' + rep : 'Doesn’t repeat',
       sheetPlan: () => app.setState({ sheet: 'plan' }), sheetRepeat: () => app.setState({ sheet: 'repeat' }), sheetMove: () => app.setState({ sheet: 'move' }),
-      groceries, groTicked,
       todoX: {
         loading, failed: !d && !off && !!st.tdErr, retry,
         hasCommit: commit.length > 0, commitName: commit.map((x) => x.name).join(' + '),
@@ -392,17 +389,14 @@ function realVals(st, ctx, D) {
         openCommit: commit.length ? openList(commit[0].key) : () => {},
         empty: off || empty, full: !!d && !empty,
         axes: !!d && !empty, mxRows: '1fr', hint: d && !empty ? 'Important but not urgent first: that’s where the needle movers are. Keep it up to date by talking, or tick things off here.' : '',
-        nGroceries: groceriesL ? groceriesL.items.length : '', nDone: doneL ? doneL.items.length : '', nLetGo: letgoL ? letgoL.items.length : '',
+        nDone: doneL ? doneL.items.length : '', nLetGo: letgoL ? letgoL.items.length : '',
         listNote, hasRows: todoRows.length > 0, sortable,
         addDraft: st.tdAdd, addInput, addKey,
         itemHere: !!it, itemGone: !!d && !it, plainTitle: false, renamable: !!it, nameValue: it ? it.title : '', rename, renameKey,
         forWho: (it && it.for) || 'You', planC: it && blockGone(it.planned) ? '#b42318' : '#0f172a',
         canPlan: !!it && !iClosed && !iGro, canRepeat: !!it && !iClosed && !iGro, canTick: !!it && !iClosed && il.kind !== 'grocoff',
         canLetGo: !!it && !iClosed && !!letgoL, moveLabel: iClosed ? 'Back on a list' : 'Move to a list',
-        fields, details,
-        groNote: !d ? (loading ? 'Getting your groceries…' : 'Your groceries didn’t load.') : (gItems.length ? '' : 'Nothing on the groceries right now.'),
-        hasGroceries: gItems.length > 0, hasGroTicked: tItems.length > 0,
-        groTickedNote: d && !tItems.length ? 'What you tick off lands here, A to Z. Tap one to put it back on the list.' : ''
+        fields, details
       }
     }
   };
@@ -437,8 +431,6 @@ function demoVals(st, ctx, D) {
     return Object.assign({ name: f[1] + ' ' + f[2], on: on ? 'true' : 'false', pick: () => app.setState({ todoFilter: f[0] }) }, chip(on));
   });
   const todoListTitle = st.listKind === 'done' ? 'Done' : st.listKind === 'letgo' ? 'Let go' : st.todoBox;
-  const groceries = D.groceries.map((n) => Object.assign({ name: n, toggle: flip(app, 'bought', n) }, tick(!!st.bought[n])));
-  const groTicked = D.groceriesTicked.map((g) => ({ name: g[0], when: g[1], back: () => say(g[0] + ' is back on the list') }));
   const sheets = {
     plan: { title: 'Plan it in a block', rows: D.planBlocks.map((r) => ({ a: r[0] + ' · ' + r[1], b: r[2], pick: () => { app.setState({ planned: 'Planned ' + r[0].toLowerCase() + ' ' + r[1].slice(0, 5) + ' · ' + r[2], sheet: null }); say('Planned ' + r[0].toLowerCase() + ' at ' + r[1].slice(0, 5)); } })) },
     repeat: { title: 'Comes back', rows: D.repeats.map((r) => ({ a: r, b: st.repeat === r ? 'Chosen' : '', pick: () => app.setState({ repeat: r, sheet: null }) })) },
@@ -456,15 +448,13 @@ function demoVals(st, ctx, D) {
       openDone: go('todoList', { listKind: 'done' }), openLetgo: go('todoList', { listKind: 'letgo' }),
       plannedText: st.planned || 'Not planned', itemDead: D.deadlines[item.title] || 'None', itemDeadC: D.deadlines[item.title] ? '#b42318' : '#0f172a', repeatText: st.repeat,
       sheetPlan: () => app.setState({ sheet: 'plan' }), sheetRepeat: () => app.setState({ sheet: 'repeat' }), sheetMove: () => app.setState({ sheet: 'move' }),
-      groceries, groTicked,
       // What the wired templates read beyond the prototype's values, filled from the made-up content
       todoX: {
         loading: false, failed: false, hasCommit: true, commitName: 'Commitments to others', commitLine: 'Send Alex the photos · Call the plumber back',
-        empty: !!st.fresh, full: !st.fresh, nGroceries: D.groceries.length, nDone: D.done.length, nLetGo: D.letGo.length,
+        empty: !!st.fresh, full: !st.fresh, nDone: D.done.length, nLetGo: D.letGo.length,
         listNote: '', hasRows: true, sortable: !closedL,
         itemHere: true, itemGone: false, plainTitle: true, renamable: false, forWho: 'You',
-        canPlan: true, canRepeat: true, canTick: true, canLetGo: true, moveLabel: 'Move to a list', fields: [], details: [],
-        groNote: '', hasGroceries: true, hasGroTicked: true, groTickedNote: ''
+        canPlan: true, canRepeat: true, canTick: true, canLetGo: true, moveLabel: 'Move to a list', fields: [], details: []
       }
     }
   };

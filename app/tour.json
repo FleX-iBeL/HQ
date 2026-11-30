@@ -210,7 +210,7 @@
     },
     {
      "title": "Groceries, done and let go",
-     "text": "Under the four boxes: Groceries, the Bucketlist and Wishlist, and what's done or let go. Groceries take a few at once, one per line or with commas; tick one when it's in your basket and it goes to Ticked off, ready for next time.",
+     "text": "Under the four boxes: Groceries, the Bucketlist and Wishlist, and what's done or let go. Groceries take a few at once, one per line or with commas; tick one when it's in your basket and it goes to Ticked off, ready for next time. Add it again and it comes back from there. A recipe can hold its ingredients: open it with the arrow and add them under it; it can be ticked off once they all are, and putting it back brings them all back.",
      "go": "todo",
      "spot": "text:Groceries"
     }

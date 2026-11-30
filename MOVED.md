@@ -28,6 +28,7 @@ and running work by itself), the agents running themselves, news and feedback st
 | quick_context.py | trimmed | an agent's start; Moneypenny's is the status block, the planning board and the hand-overs |
 | rules.py | trimmed | the rule topics looked up during a call; no handbook |
 | tour.json | whole (moved from app/web/) | the tutorial's data |
+| lists.py, todo.py (the groceries) | new (30 November 2026) | the groceries moved from the to-do file's two tables to the lists' tree (HQ/lists.json), so a grocery can hold others (a recipe and its ingredients); their old tables move over by themselves, whole; todo.py's add groceries, tick and untick pass on to the lists. On every list an item with sub-items is done only once everything under it is |
 | speech.py | new | talking and listening outside a call: a clip to text with the calls' listener, a text read out in her voice (/api/hear, /api/say) |
 | start.sh, stop.sh | trimmed | both servers, their own ports and pid files, the phone line off by default |
 | start-linux.sh, stop-linux.sh, requirements.txt | whole | (ports changed) |

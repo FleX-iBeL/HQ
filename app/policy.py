@@ -855,11 +855,13 @@ class Policy:
             return Decision(DENY, "making a six-week game or changing its design is done from the design in their map, "
                                   "in a chat of their own; from a call the games script reads, ticks, counts, notes, keeps "
                                   "the diary, the week's look back and the debrief")
-        # The bucketlist and the wishlist, the workspace's own HQ/lists.json: read them and keep them as the user says
-        # it. Deleting an item for good and bringing the old wishlist over are the page's (and a chat's on the computer).
+        # The bucketlist, the wishlist and the groceries, the workspace's own HQ/lists.json: read them and keep them as
+        # the user says it. Deleting an item for good and bringing an old list over are the page's (and a chat's on the
+        # computer).
         if prog in ("python3", "python") and args and self.hq_app_script(args[0], "lists.py"):
-            if len(args) == 1 or args[1] in ("summary", "bucket", "wish", "bucketlist", "wishlist", "json", "show", "add",
-                                             "set", "link", "unlink", "done", "open", "drop", "move", "under", "undo"):
+            if len(args) == 1 or args[1] in ("summary", "bucket", "wish", "bucketlist", "wishlist", "groceries", "json", "show",
+                                             "add", "set", "link", "unlink", "done", "open", "drop", "move", "under",
+                                             "tick", "untick", "undo"):
                 return Decision(ALLOW, "the bucketlist and the wishlist")
             return Decision(DENY, "from a call the lists script reads, adds, changes, ticks off, lets go and moves; "
                                   "deleting an item for good is done in the app")
