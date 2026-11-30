@@ -4,6 +4,8 @@ What was added and changed in each version of HQ, newest first. The small grey v
 
 ## Coming next
 
+- A to-do item can say how long it takes. Type it on the item in minutes or hours (45, 1.5h, 1h30, 2 hours), or tell Donna; she can put one in too, and tells you when she does. Your time is the one that counts, and you can change it or take it off. An item without a time shows Not timed yet.
+- Say "plan my next week" to Donna on a call or in a text, and she fills each day of next week with up to five to-dos, each in a time box of its own kind (admin in an admin block, never in a money makers one), as its own appointment in your calendar, as long as its time. She books them straight in and says what she put where. Things without a time get a half-hour slot first, so you can sit down and estimate them.
 - The Mac app is only HQ now. The old bar across the top (the watchdog dog, the Call, Status and texts tabs, the zoom buttons) is gone: everything it led to lives inside HQ itself. You move the window by its top edge like any Mac app, a new text still gives a Mac notification and a number on the Dock icon, and Turn everything on is in the View menu. An update rebuilds the Mac app by itself.
 
 ## 1.2.0 · 27 November 2026

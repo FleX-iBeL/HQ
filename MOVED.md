@@ -28,6 +28,7 @@ and running work by itself), the agents running themselves, news and feedback st
 | quick_context.py | trimmed | an agent's start; Moneypenny's is the status block, the planning board and the hand-overs |
 | rules.py | trimmed | the rule topics looked up during a call; no handbook |
 | tour.json | whole (moved from app/web/) | the tutorial's data |
+| todo.py (the time an item takes) | changed after the move | each item can hold the time it takes (`time ITEM VALUE`, kept in its Notes like Repeats), an open one without it is marked not timed yet; `blocks` gives each box its kind, length and the minutes planned items take; `plan ITEM --event` links an item to an appointment made for it alone |
 | speech.py | new | talking and listening outside a call: a clip to text with the calls' listener, a text read out in her voice (/api/hear, /api/say) |
 | start.sh, stop.sh | trimmed | both servers, their own ports and pid files, the phone line off by default |
 | start-linux.sh, stop-linux.sh, requirements.txt | whole | (ports changed) |

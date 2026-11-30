@@ -232,6 +232,34 @@ the answer ("Left, since it may be about it: …"): name it to {user} once, in a
 {user}'s yes (pings.py note-clear, cancel, unwatch --quiet, nudge-done, or take the mail line out); a Very important \
 mail line stays until {user} says so, as always. Undo puts all of it back."""
 
+# The time an item takes, and planning the next week into the time boxes, on every full call and in the texts.
+PLAN_WEEK_RULE = """- The time an item takes: every open to-do item can hold one time, and {user}'s is the one that counts \
+(they can always change it). When {user} says how long something takes, keep it: python3 "{HQ}/app/todo.py" time ITEM \
+"VALUE" (minutes or hours: 45, 45 min, 1.5h, 1h30, 2 hours; off takes it off; add --by as with every change). You may \
+put a time on an item yourself; when you do, tell {user} in the same breath which item and what time, so they can \
+change it. An item without a time shows as not timed yet.
+- Plan my next week: when {user} asks you to plan their next week, you do it yourself, there and then, on the call \
+or in the chat (nothing runs for it in the background). Look first: python3 "{HQ}/app/todo.py" blocks 14 gives the \
+time boxes by day, each day with its label, each box with its kind (from its colour), its length, the minutes already \
+taken by planned items and its id and calendar; python3 "{HQ}/app/todo.py" gives the items, each with its time or not \
+timed yet. Fill each day of next week, Monday to Sunday, with up to five to-do items. Only items that have a time go \
+in, and each only into a time box of its own kind: judge what kind of work the item is (the kinds by the names blocks \
+gives them, by default money makers, client delivery, admin essentials, CEO time and cup fillers) and put it only in a box of that \
+kind, never in another kind's (an admin item in an admin essentials box, never in a money makers or client delivery \
+box), where what's left of the box (its length minus what's taken) still holds the item's time. A box without a kind, \
+or one not set yet, isn't one to plan into, and a to-do item's own appointment is never a box. Items that already \
+have a time go first. Items without a time aren't booked themselves: they get one 30-minute session first, to sit \
+down and estimate them, booked the same way in a box with room, its title saying it's for estimating the to-dos and \
+its description listing them. Which items, and in what order, is your judgment by their own lists and rules; skip \
+what's already planned. Book each one straight in, without asking first: make it its own new appointment with the \
+calendar connector (create_event, only in {user}'s own calendar, nobody invited), inside that box's hours where it \
+still has room, as long as the item's time, titled with the item's name. Then link the item to it at once: \
+python3 "{HQ}/app/todo.py" plan ITEM --event <the id the connector gave back> --cal <the calendarId you made it in> \
+--start <its start as you sent it> --end <its end as you sent it> --by "<who you are>, on a call" (or "in the chat"). \
+Never leave one of them unlinked: HQ tells a planned item's appointment from a box by that link. Talk it through \
+while you do it: per item, in a few words, what you put where (the day, the time, the box), and at the end what \
+didn't fit and why."""
+
 # H222 (21 October 2026, call at 12:29), in the user's words: "I can just check whether I did it or I didn't do it, or
 # write a note. Then we know at the end of the week we need to discuss it." On every full call and in the direct line's
 # chat. How a game is designed is the Life coaching rule's (workflows.rule).
@@ -555,6 +583,7 @@ APPT_NOTES_RULE = APPT_NOTES_RULE.replace("{HQ}", str(ROOT)).replace("{user}", U
 TEAM_RULE = TEAM_RULE.replace("{HQ}", str(ROOT)).replace("{user}", USER)
 
 TODO_RULE = TODO_RULE.replace("{HQ}", str(ROOT)).replace("{user}", USER)
+TODO_RULE += "\n" + PLAN_WEEK_RULE.replace("{HQ}", str(ROOT)).replace("{user}", USER)  # rides along with the to-do rule
 
 GAMES_RULE = (GAMES_RULE + "\n" + LISTS_RULE).replace("{HQ}", str(ROOT)).replace("{user}", USER)  # the lists ride along with the games rule: calls and texts
 TRAVEL_RULE = TRAVEL_RULE.replace("{HQ}", str(ROOT)).replace("{user}", USER)

@@ -95,6 +95,7 @@ function metaOf(it, closed, kind) {
   const p = [it.for ? 'For ' + it.for : '', it.deadline ? 'Deadline ' + it.deadline : '', it.status && it.status !== 'open' ? it.status : '',
     it.calendar ? 'In the calendar: ' + it.calendar : '', at, it.often];
   if (!closed && it.repeats) p.push('Repeats ' + it.repeats);
+  if (!closed && it.time) p.push(it.time); else if (!closed && it.untimed) p.push('Not timed yet');
   if (!closed && it.planned) p.push(planWords(it.planned) + ' · ' + it.planned.title + (blockGone(it.planned) ? ', but ' + GONE : ''));
   return p.filter(Boolean).join(' · ');
 }
@@ -317,7 +318,10 @@ function realVals(st, ctx, D) {
   const iClosed = !!il && (il.kind === 'done' || il.kind === 'letgo');
   const iGro = !!il && (il.kind === 'groceries' || il.kind === 'grocoff');
   const item = it ? { box: il.name, title: it.title } : { box: '', title: '' };
-  const fields = it ? (it.fields || []).filter((f) => !/^(for|deadline)$/i.test(f[0])).map((f) => ({ k: f[0], v: f[1] })) : [];
+  // Its time has its own row, so it's left out of the notes shown here
+  const fields = it ? (it.fields || []).filter((f) => !/^(for|deadline)$/i.test(f[0]))
+    .map((f) => ({ k: f[0], v: /^(notes|why)\b/i.test(f[0]) ? f[1].replace(/(^|\s)Time: .+?\.(?=\s|$)/, '').replace(/\s{2,}/g, ' ').trim() : f[1] }))
+    .filter((f) => f.v) : [];
   const details = it ? (it.details || []).map((t) => ({ t })) : [];
   const after = (r) => { if (r && r.id && r.id !== st.tdItem) app.setState({ tdItem: r.id }); };
   const rename = (e) => {
@@ -331,6 +335,17 @@ function realVals(st, ctx, D) {
   const renameKey = (e) => {
     if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); e.target.blur(); }
     else if (e.key === 'Escape' && it) { e.target.value = it.title; e.target.blur(); }
+  };
+  // The time it takes: typed as minutes or hours, an empty box takes it off
+  const setTime = (e) => {
+    if (!it) return;
+    const v = (e.target.value || '').trim(), box = e.target, was = it.time || '';
+    if (v === was) return;
+    send(app, { time: it.id, value: v || 'off' }).then((r) => { if (r) after(r); else box.value = was; });
+  };
+  const timeKey = (e) => {
+    if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); e.target.blur(); }
+    else if (e.key === 'Escape' && it) { e.target.value = it.time || ''; e.target.blur(); }
   };
   const blocks = (d && d.blocks) || [];
   const planRows = [];
@@ -397,6 +412,7 @@ function realVals(st, ctx, D) {
         addDraft: st.tdAdd, addInput, addKey,
         itemHere: !!it, itemGone: !!d && !it, plainTitle: false, renamable: !!it, nameValue: it ? it.title : '', rename, renameKey,
         forWho: (it && it.for) || 'You', planC: it && blockGone(it.planned) ? '#b42318' : '#0f172a',
+        canTime: !!it && !iClosed && !iGro && il.kind !== 'wish', timeValue: (it && it.time) || '', setTime, timeKey,
         canPlan: !!it && !iClosed && !iGro, canRepeat: !!it && !iClosed && !iGro, canTick: !!it && !iClosed && il.kind !== 'grocoff',
         canLetGo: !!it && !iClosed && !!letgoL, moveLabel: iClosed ? 'Back on a list' : 'Move to a list',
         fields, details,
