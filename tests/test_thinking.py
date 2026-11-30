@@ -44,6 +44,25 @@ need(len(s2.shown()) <= thoughts.KEEP and all(len(p["x"]) <= thoughts.PIECE_MAX 
      "long thinking is kept to the last few pieces, each cut to its end")
 need(s2.shown()[-1]["x"].startswith("…"), "a piece cut short starts with …")
 
+# ---------------------------------------------------------------- her formatting stays, from the stream to the page, the thread and the saved call
+f3 = thoughts.Stream()
+f3.thought("First I look.\n\n**Plan:**\n- the  list\n- the week")
+f3.step("the to-do list")
+f3.new_thought()
+f3.thought("Then I answer.")
+live, kept3 = f3.shown(), f3.full()
+need(live[0]["x"] == "First I look.\n\n**Plan:**\n- the list\n- the week" and kept3 == live,
+     "line breaks, a paragraph, bold and a list stay in the live view and in what's kept")
+need([p["k"] for p in kept3] == ["t", "s", "t"], "separate thoughts stay apart, with the step between them")
+ln = thoughts.to_line(kept3, "3s")
+need("\n" not in ln and thoughts.from_line(ln) == (kept3, "3s"), "the saved call's one line keeps her line breaks through the round trip")
+need(thoughts.from_line("*thinking (2s): an old one-line thought<br>· the calendar*") ==
+     ([{"k": "t", "x": "an old one-line thought"}, {"k": "s", "x": "the calendar"}], "2s"), "a thinking line saved before still reads as it was")
+long = thoughts.Stream()
+long.thought("\n".join(f"- point {i} of the list" for i in range(80)))
+cut = long.shown()[0]["x"]
+need(cut.startswith("…\n- point") and len(cut) <= thoughts.PIECE_MAX + 3, "a long thought shows its newest part, cut at a line's start")
+
 # ---------------------------------------------------------------- steps in plain words, never the command or the path
 class D:
     def __init__(self, verdict, why):
@@ -135,7 +154,7 @@ need(seen[-2][2] == {"took": "3s", "thinking": [{"k": "t", "x": "He asks about t
      "her line goes to the page with how long he waited and what she thought")
 saved = tr.path.read_text(encoding="utf8")
 rows = [l for l in saved.splitlines() if l.startswith("- ")]
-need(any(r.split(" ", 2)[2].startswith("*thinking (3s): He asks about today.<br>· reading the calendar*") for r in rows),
+need(any(r.split(" ", 2)[2].startswith("*thinking (3s): <hr>He asks about today.<hr>· reading the calendar*") for r in rows),
      "the saved call keeps it as a thinking line of its own")
 need([i for i, r in enumerate(rows) if "*thinking" in r][0] + 1 == [i for i, r in enumerate(rows) if "Two things today." in r][0],
      "right before the answer it led to")
@@ -161,9 +180,11 @@ need(thoughts.from_line("*thinking (1m5s)*") == ([], "1m5s") and thoughts.from_l
 d = thoughts.Stream()
 d.thought("Checking the list first")
 d.step("the to-do list")
+d.new_thought()
+d.thought("**Then:**\n- say it")
 m = direct_line.add("agent", "Three things on it.", "reply", took=2.0, thinking=d.full())
 back = [x for x in direct_line.read_lines(line) if x.get("id") == m["id"]][0]
-need(back.get("thinking") == [{"k": "t", "x": "Checking the list first"}, {"k": "s", "x": "the to-do list"}] and back.get("took") == 2.0,
+need(back.get("thinking") == [{"k": "t", "x": "Checking the list first"}, {"k": "s", "x": "the to-do list"}, {"k": "t", "x": "**Then:**\n- say it"}] and back.get("took") == 2.0,
      "her reply keeps what she thought and how long it took")
 direct_line.add("me", "Thanks")
 ctx = direct_line.history()

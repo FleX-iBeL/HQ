@@ -281,16 +281,24 @@ function richVNodes(tree, base, out, parentTag) {
   });
 }
 const AT_STYLE = 'float: right; margin: 6px 0 -4px 10px; font-size: 11px; line-height: 14px; font-weight: 400; opacity: 0.6; white-space: nowrap; font-variant-numeric: tabular-nums';
-// Her thinking while she works: small, in italics, the quiet look of the call's waiting lines; at most three lines
-// tall with the newest at the bottom, so long thinking never pushes the chat around.
-const THINK_STYLE = 'display: flex; flex-direction: column; justify-content: flex-end; max-height: 48px; overflow: hidden; margin-top: 4px; font-size: 12px; line-height: 16px; font-style: italic; font-weight: 400; opacity: 0.8; overflow-wrap: anywhere';
+// Her thinking while she works: small, in italics, the quiet look of the call's waiting lines; at most six lines tall,
+// the newest at the bottom (what's older slides out of view at the top), so long thinking never pushes the chat around.
+const THINK_STYLE = 'display: flex; flex-direction: column; justify-content: flex-end; max-height: 96px; overflow: hidden; margin-top: 4px; font-size: 12px; line-height: 16px; font-style: italic; font-weight: 400; opacity: 0.8; overflow-wrap: anywhere';
 const THOUGHT_STYLE = 'display: block; margin: 0 0 6px; font-size: 12px; line-height: 16px; font-style: italic; font-weight: 400; opacity: 0.75; overflow-wrap: anywhere';
 const span = (k, style, text, extra) => ({ k, name: 'span', svg: false, attrs: Object.assign({ style: styleLens ? lensed(style) : style }, extra || {}), on: {}, src: {}, kids: [{ k: k + '.t', text }] });
-const thinkLine = (i) => (i.k === 's' ? '· ' + i.x : i.x);
+// Her thinking, piece by piece (30 November 2026): a thought is drawn by the same rich text as her answers (paragraphs,
+// line breaks, bold, lists, a heading line), a step as one plain line "· the to-do list"; each piece its own block.
+const thinkPieces = (items, k) => items.map((i, j) => {
+  const key = k + j;
+  if (i.k === 's') return span(key, 'display: block; margin-top: 4px', '· ' + i.x);
+  const kids = [];
+  richVNodes(richTree(new Rich(i.x)), key + '~', kids, null);
+  return { k: key, name: 'span', svg: false, attrs: { style: styleLens ? lensed('display: block; margin-top: 4px') : 'display: block; margin-top: 4px' }, on: {}, src: {}, kids };
+});
 function richOut(r, base, out) {
   if (r.thought) {
     out.push({ k: base + '~ho', name: 'span', svg: false, attrs: { style: styleLens ? lensed(THOUGHT_STYLE) : THOUGHT_STYLE, 'aria-label': 'Her thinking' }, on: {}, src: {},
-      kids: r.thought.map((i, j) => span(base + '~ho' + j, 'display: block', thinkLine(i))) });
+      kids: thinkPieces(r.thought, base + '~ho') });
   }
   richVNodes(richTree(r), base + '~', out, null);
   if (r.at || r.took) {
@@ -299,9 +307,11 @@ function richOut(r, base, out) {
   }
   if (r.think) {
     out.push({ k: base + '~th', name: 'span', svg: false, attrs: { style: styleLens ? lensed(THINK_STYLE) : THINK_STYLE, 'aria-live': 'off' }, on: {}, src: {},
-      kids: r.think.map((i, j) => span(base + '~th' + j, 'display: block', thinkLine(i))) });
+      kids: thinkPieces(r.think, base + '~th') });
   }
 }
+// For the tests: the nodes her thinking is drawn as (never HTML: every word of hers is a text node).
+export const thinkNodes = (items) => thinkPieces(items, 't');
 const join = (ps, scope) => ps.map((p) => (typeof p === 'string' ? p : show(p(scope)))).join('');
 
 /* compile(html, {include}) -> a template that render() understands. */

@@ -65,12 +65,26 @@ need(tx.WAIT_LOOK_MS === 1000, 'while her reply runs the chat is looked at every
 const r = eng.rich('Donna is typing… 5s', { marks: false, think: [{ k: 't', x: 'Hm' }], took: '' });
 need(r.think && String(r) === 'Donna is typing… 5s', 'the thinking is drawn beside the text, never part of it');
 const src = fs.readFileSync(path.join(ROOT, 'web', 'engine.js'), 'utf8');
-need(/THINK_STYLE = '[^']*font-style: italic[^']*max-height: 48px|THINK_STYLE = '[^']*max-height: 48px[^']*font-style: italic/.test(src), 'small, italic, a few lines at most');
+need(/THINK_STYLE = '[^']*font-style: italic[^']*max-height: 96px|THINK_STYLE = '[^']*max-height: 96px[^']*font-style: italic/.test(src), 'small, italic, a few lines at most');
 
 // ---------------------------------------------------------------- every call screen without the lines beside it shows it under her name
 const CALLS = ['phone/spotlight/call.html', 'phone/desk/call.html', 'phone/thread/call.html', 'mac/thread/call.html'];
-need(CALLS.every((f) => { const s = fs.readFileSync(path.join(ROOT, 'web', 'templates', f), 'utf8'); return s.includes('{{ cl.thinkOn }}') && s.includes('font-style: italic') && s.includes('{{ cl.thinkCount }}'); }),
+need(CALLS.every((f) => { const s = fs.readFileSync(path.join(ROOT, 'web', 'templates', f), 'utf8'); return s.includes('{{ cl.thinkOn }}') && s.includes('{{ cl.think }}') && s.includes('{{ cl.thinkCount }}'); }),
   'the phone\'s three call screens and Thread on the Mac show the count and her thinking under the orb');
+
+// ---------------------------------------------------------------- her thinking keeps its shape, and nothing in it runs
+const shaped = th.items([{ k: 't', x: 'First I look.\n\n**Plan:**\n- the list\n-   the  week\n\n\n\nDone' }, { k: 's', x: ' the to-do\n list ' }]);
+need(shaped[0].x === 'First I look.\n\n**Plan:**\n- the list\n- the week\n\nDone', 'her line breaks, paragraphs and list stay (only doubled spaces and empty lines go)');
+need(shaped[1].x === 'the to-do list', 'a step stays one line');
+need(th.saved([{ k: 't', x: 'a\nb' }])[0].x === 'a\nb' && th.saved([{ k: 't', x: 'old one-line thought' }])[0].x === 'old one-line thought', 'kept thinking keeps its lines; an old one-line one reads as it was');
+const nodes = eng.thinkNodes(th.items([{ k: 't', x: '**Plan:**\n- one\n- two\n\n<img src=x onerror="window.bad=1"><script>window.bad=2</script>' }, { k: 's', x: 'the calendar' }]));
+const names = new Set(), texts = [];
+const walk = (n) => { if (n.text !== undefined) { texts.push(n.text); return; } names.add(n.name); (n.kids || []).forEach(walk); };
+nodes.forEach(walk);
+need(names.has('ul') && names.has('li') && names.has('strong'), 'a thought is drawn like her answers: bold and a list');
+need([...names].every((x) => ['span', 'p', 'ul', 'ol', 'li', 'strong', 'em', 'a', 'br'].includes(x)), 'no element from her text other than the safe renderer\'s own');
+need(texts.some((t) => t.includes('<img src=x')) && texts.some((t) => t.includes('<script>')), 'markup in a thought stays words, never runs');
+need(texts.includes('· the calendar'), 'a step shows as one quiet line between her thoughts');
 
 console.log(fails.length ? 'FAILED: ' + fails.join('; ') : 'All passed.');
 process.exit(fails.length ? 1 : 0);

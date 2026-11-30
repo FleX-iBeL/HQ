@@ -18,17 +18,26 @@ export function unmarked(t) {
   return String(t || '').replace(/\[\[[^[\]\n]{0,60}\]\]/g, '').replace(/\[\[?[^[\]\n]{0,60}$/, '');
 }
 
-// The items as the page shows them: [{k: 't'|'s', x}], marks out, empty ones gone, the last few only.
+// One piece tidied the way app/thoughts.py does: her line breaks and formatting stay (30 November 2026, his words: "i do
+// want the formatting to be correct in those thoughts, not this braindump thats one big line"); a step is one line.
+function tidy(i) {
+  const step = i && i.k === 's';
+  const x = unmarked(i && i.x);
+  const t = step ? x.replace(/\s+/g, ' ').trim()
+    : x.replace(/\r/g, '').split('\n').map((l) => l.replace(/[ \t]+/g, ' ').replace(/\s+$/, '')).join('\n').replace(/\n{3,}/g, '\n\n').trim();
+  return { k: step ? 's' : 't', x: t };
+}
+
+// The items as the page shows them while she works: [{k: 't'|'s', x}], marks out, empty ones gone, the last few only.
 export const KEEP = 4;
 export function items(list) {
   if (!Array.isArray(list)) return [];
-  return list.map((i) => ({ k: i && i.k === 's' ? 's' : 't', x: unmarked(i && i.x).replace(/\s+/g, ' ').trim() }))
-    .filter((i) => i.x).slice(-KEEP);
+  return list.map(tidy).filter((i) => i.x).slice(-KEEP);
 }
 
 // What was kept with her answer (a call's line or a text's `thinking`): every piece, marks out, in order.
 export function saved(list) {
   if (!Array.isArray(list)) return null;
-  const out = list.map((i) => ({ k: i && i.k === 's' ? 's' : 't', x: unmarked(i && i.x).replace(/\s+/g, ' ').trim() })).filter((i) => i.x);
+  const out = list.map(tidy).filter((i) => i.x);
   return out.length ? out : null;
 }

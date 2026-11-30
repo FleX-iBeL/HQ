@@ -34,9 +34,10 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 PROGRESS_DIR = ROOT / "scratch" / "progress"
 
-# The live stream's size: the last KEEP pieces, each its last PIECE_MAX characters, so long thinking never pushes the chat around.
+# The live stream's size: the last KEEP pieces, each its last PIECE_MAX characters (from a line's start, so its formatting
+# stays whole), so long thinking never pushes the chat around. What's kept with her answer is full() (SAVE_ caps below).
 KEEP = 4
-PIECE_MAX = 280
+PIECE_MAX = 600
 STALE_S = 20 * 60  # a progress file this old (no reply runs that long) is left over: ignored and removed
 
 # The call's hidden marks (config.HANGUP_MARK, CALLBACK_MARK, and the switch and three-way marks, agents.SWITCH_MARK and
@@ -59,10 +60,26 @@ def unmarked(text: str) -> str:
 
 
 def _one(text: str, at_end: bool = False) -> str:
+    """Her text as she wrote it, marks out and tidied (30 November 2026, his words: "i do want the formatting to be correct
+    in those thoughts, not this braindump thats one big line"): her line breaks, paragraphs and light formatting stay;
+    only spaces inside a line are made single and more than one empty line becomes one."""
     t = unmarked(text)
     if at_end:
         t = _HALF.sub("", t)
-    return t
+    lines = [re.sub(r"[ \t]+", " ", ln).rstrip() for ln in t.replace("\r", "").split("\n")]
+    return re.sub(r"\n{3,}", "\n\n", "\n".join(lines)).strip("\n").strip()
+
+
+def _tail(x: str, most: int) -> str:
+    """The end of a long text, starting at the start of a line when one is near (so a list or bold isn't cut in half)."""
+    if len(x) <= most:
+        return x
+    cut = x[-most:]
+    nl = cut.find("\n")
+    if 0 <= nl < most // 2:
+        return "…\n" + cut[nl + 1:]
+    sp = cut.find(" ")
+    return "…" + (cut[sp + 1:] if 0 <= sp < 40 else cut)
 
 
 def plain_step(tool: str, decision) -> str | None:
@@ -110,32 +127,30 @@ class Stream:
             self._trim()
 
     def _trim(self) -> None:
-        if len(self.pieces) > KEEP * 3:
-            self.pieces = self.pieces[-KEEP * 2:]
+        """Only a safety bound: far more than what's shown or kept (full() caps what's kept)."""
+        if len(self.pieces) > 400:
+            self.pieces = self.pieces[-300:]
         last = self.pieces[-1]
-        if len(last["x"]) > PIECE_MAX * 4:
-            last["x"] = last["x"][-PIECE_MAX * 2:]
+        if len(last["x"]) > SAVE_PIECE_MAX * 4:
+            last["x"] = last["x"][-SAVE_PIECE_MAX * 2:]
 
     def shown(self) -> list[dict]:
         out = []
         for i, p in enumerate(self.pieces):
-            x = " ".join(_one(p["x"], at_end=i == len(self.pieces) - 1).split())
-            if not x:
-                continue
-            if len(x) > PIECE_MAX:
-                cut = x[-PIECE_MAX:]
-                x = "…" + cut[cut.find(" ") + 1:] if " " in cut else "…" + cut
-            out.append({"k": p["k"], "x": x})
+            x = _one(p["x"], at_end=i == len(self.pieces) - 1)
+            if x:
+                out.append({"k": p["k"], "x": _tail(x, PIECE_MAX) if p["k"] == "t" else " ".join(x.split())})
         return out[-KEEP:]
 
     def full(self) -> list[dict]:
         """What is kept with her answer (30 November 2026, his words: "it should be permanently there"): every piece in
-        order, marks out, each at most SAVE_PIECE_MAX characters (its end kept), at most SAVE_MAX in all (the newest kept)."""
+        order, her line breaks and formatting kept, marks out, each at most SAVE_PIECE_MAX characters (its end kept), at
+        most SAVE_MAX in all (the newest kept)."""
         out = []
         for i, p in enumerate(self.pieces):
-            x = " ".join(_one(p["x"], at_end=i == len(self.pieces) - 1).split())
+            x = _one(p["x"], at_end=i == len(self.pieces) - 1)
             if x:
-                out.append({"k": p["k"], "x": x if len(x) <= SAVE_PIECE_MAX else "…" + x[-SAVE_PIECE_MAX:]})
+                out.append({"k": p["k"], "x": _tail(x, SAVE_PIECE_MAX) if p["k"] == "t" else " ".join(x.split())})
         kept, size = [], 0
         for p in reversed(out):
             if kept and size + len(p["x"]) > SAVE_MAX:
@@ -152,16 +167,24 @@ class Stream:
 
 SAVE_PIECE_MAX = 1500
 SAVE_MAX = 5000
-# A call's transcript holds her thinking before her answer as one line of its own: `*thinking (3s): a thought<br>· a step*`.
+# A call's transcript holds her thinking before her answer as one line of its own (the transcript is one line per entry):
+# `*thinking (3s): <hr>a thought<br>its next line<hr>· a step<hr>more thinking*`. Pieces are kept apart by <hr>, her line
+# breaks inside one are <br>, a step starts with "· ". The body starting with <hr> marks this way of writing it; a line
+# written before (30 November 2026, earlier the same day) has its pieces apart by <br> and no line breaks, and still reads.
 # It's never something said: transcript.read_lines hands it to the page with her next line, and every reader of what was
 # said skips it. "(3s)" is how long he waited for her first words; a line without thinking is only `*thinking (3s)*`.
 THINKING_LINE = re.compile(r"^\*thinking(?: \((\d+s|\d+m\d+s)\))?(?:: (.*))?\*$")
 
 
+def _flat(x: str) -> str:
+    """One piece for the transcript's single line: what would break the line's shape goes, her line breaks become <br>."""
+    x = x.replace("<br>", " ").replace("<hr>", " ").replace("`", "'").replace("\r", "")
+    return x.replace("\n", "<br>")
+
+
 def to_line(items: list[dict], took_s: str = "") -> str:
     """The transcript's thinking line for these pieces (without the time stamp in front)."""
-    body = "<br>".join(("· " if i["k"] == "s" else "") + i["x"].replace("*", "").replace("`", "'").replace("<br>", " ")
-                       for i in items if i.get("x"))
+    body = "".join("<hr>" + ("· " + " ".join(i["x"].split()) if i["k"] == "s" else _flat(i["x"])) for i in items if i.get("x"))
     return "*thinking" + (f" ({took_s})" if took_s else "") + (f": {body}" if body else "") + "*"
 
 
@@ -170,9 +193,12 @@ def from_line(rest: str) -> tuple[list[dict], str] | None:
     m = THINKING_LINE.match(rest.strip())
     if not m:
         return None
-    items = [{"k": "s", "x": x[2:]} if x.startswith("· ") else {"k": "t", "x": x}
-             for x in (m.group(2) or "").split("<br>") if x.strip()]
-    return items, m.group(1) or ""
+    body = m.group(2) or ""
+    if body.startswith("<hr>"):
+        parts = [(x[2:], "s") if x.startswith("· ") else (x.replace("<br>", "\n"), "t") for x in body.split("<hr>")[1:]]
+    else:  # written before line breaks were kept: one piece per <br>
+        parts = [(x[2:], "s") if x.startswith("· ") else (x, "t") for x in body.split("<br>")]
+    return [{"k": k, "x": x.strip()} for x, k in parts if x.strip()], m.group(1) or ""
 
 
 # ---- a chat's running reply: its progress file ------------------------------------------------------------------------

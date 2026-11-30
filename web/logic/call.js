@@ -983,7 +983,7 @@ function realVals(st, ctx, D) {
         // 30 November 2026: under the orb while she works (the screens without the lines beside it): the count, and
         // her thinking small in italics, the newest at the end
         thinkOn: !!think && !tView, thinkCount: thinkNow,
-        think: think ? think.items.map((i) => (i.k === 's' ? '· ' : '') + i.x).join('  ') : ''
+        think: rich('', { marks: false, think: think ? think.items : null })
       }
     }
   };
