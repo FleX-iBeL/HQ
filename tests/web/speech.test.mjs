@@ -39,7 +39,7 @@ const ag = { name: 'Agent', tint: '#eee', accent: '#123456' };
 const hearOf = (key, text) => ({ txHearOn: true, txPlay: () => key + '|' + text });
 const bs = tx.bubblesFor('donna', D, ag, true, hearOf).filter((b) => b.txText);
 const his = bs.filter((b) => b.align === 'flex-end');
-need(his.length === 2 && his.every((b) => !b.txHearOn && !b.txPlay), 'his own texts (sent and on their way) have no speaker');
+need(his.length === 2 && his.every((b) => !b.txHearOn && !b.txPlay && !b.txTap), 'his own texts (sent and on their way) have no speaker and no tap');
 need(bs.filter((b) => b.align === 'flex-start' && !b.txTyping).every((b) => b.txHearOn && typeof b.txPlay === 'function'), 'each of her texts has a speaker');
 need(bs.some((b) => b.txTyping && !b.txHearOn), '"is typing…" has no speaker');
 need(bs.find((b) => b.txPlay && b.txPlay().endsWith('|Morning.')).txPlay().startsWith('donna:a1:'), 'a text is known by its own id');
@@ -49,8 +49,12 @@ const fs = await import('node:fs');
 const TPL = ['phone/shared/chat.html', 'mac/spotlight/chat.html', 'mac/desk/chat.html', 'mac/thread/shell.html', 'phone/thread/space.html',
   'phone/shared/callLog.html', 'mac/shared/callLog.html', 'mac/spotlight/call.html', 'mac/desk/call.html', 'mac/thread/transcript.html', 'phone/shared/transcript.html'];
 const tpl = TPL.map((f) => fs.readFileSync(path.join(ROOT, 'web', 'templates', f), 'utf8'));
-need(tpl.every((t) => !/onClick="\{\{ [bl]\.txHear/.test(t) && !/<(div|span) onClick[^>]*>\{\{ [bl]\.t \}\}/.test(t)), 'a tap on a text or a line itself reads nothing');
-need(tpl.every((t) => t.includes('.txPlay }}') && t.includes('aria-label="Stop"')), 'every chat and call template has the speaker and Stop');
+const mac = TPL.map((f, i) => [f, tpl[i]]).filter(([f]) => f.startsWith('mac/')).map(([, t]) => t);
+const phone = TPL.map((f, i) => [f, tpl[i]]).filter(([f]) => f.startsWith('phone/')).map(([, t]) => t);
+need(mac.every((t) => !/onClick="\{\{ [bl]\.txTap/.test(t) && t.includes('.txHearOn }}')), 'on the Mac a tap on the text reads nothing: the speaker beside it does');
+need(phone.every((t) => /onClick="\{\{ [bl]\.txTap \}\}"/.test(t) && t.includes('.txActive }}') && !t.includes('.txHearOn }}')), 'on the phone the text itself is tapped, the buttons only show while it reads');
+need(tpl.every((t) => t.includes('.txPlay }}') && t.includes('aria-label="Stop"')), 'every chat and call template has Pause and Stop');
+need(tpl.every((t) => /aria-label="Stop" onClick="\{\{ [bl]\.txStop \}\}" style="[^"]*margin-left: -\d+px/.test(t)), 'Stop sits close to Pause, like one small control');
 
 // ---------------------------------------------------------------- stand-ins for the browser
 function makeApp(st) {
@@ -177,6 +181,18 @@ await sp.speaker(app, 'c', 'Third', 'donna');
 need(fetched.length === before && !app.state.txHearing, 'nothing is read out while he talks into a box');
 sp.stopAll(app);
 need(!app.state.txTalkPhase, 'a call starting stops the recording');
+
+// the phone: a tap on the text
+app = makeApp();
+await sp.tapText(app, 'p1', 'One', 'donna');
+need(app.state.txHearing === 'p1', 'phone: a tap on her text reads it out');
+need(sp.hearVals(app, app.state, 'p1', 'One', 'donna').txActive && !sp.hearVals(app, app.state, 'p2', 'Two', 'donna').txActive, 'phone: the buttons show only beside the text being read');
+await sp.tapText(app, 'p2', 'Two', 'donna');
+need(app.state.txHearing === 'p2', 'phone: a tap on another text switches');
+await sp.tapText(app, 'p2', 'Two', 'donna');
+need(app.state.txHearing === '', 'phone: a tap on the same text while it reads stops it');
+await sp.tapText(app, 'p3', 'Three', 'donna', { target: { closest: (q) => (q === 'a' ? {} : null) } });
+need(app.state.txHearing === '', 'phone: a tap on a link in her text opens the link, it is not read out');
 
 // ---------------------------------------------------------------- hearing during a call: muted while it plays
 const mutes = [];

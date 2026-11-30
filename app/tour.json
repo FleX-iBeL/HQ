@@ -281,7 +281,7 @@
     },
     {
      "title": "Talk instead of typing",
-     "text": "Next to Send there's a microphone: tap it, say your text, and tap it again, or hold it while you talk and let go. Your words land in the box, after anything you typed, and nothing goes until you press Send. The small speaker under one of her texts reads it out in her voice, with Pause and Stop while it plays.",
+     "text": "Next to Send there's a microphone: tap it, say your text, and tap it again, or hold it while you talk and let go. Your words land in the box, after anything you typed, and nothing goes until you press Send. To hear one of her texts in her voice, tap it on the phone, or click the small speaker beside it on the Mac; Pause and Stop show while it plays.",
      "go": "donna",
      "space": "donna",
      "spot": "[data-tx-talk]"

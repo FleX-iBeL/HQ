@@ -370,12 +370,31 @@ export function talkVals(app, st, live) {
   }
   return out;
 }
-// A text of hers that can be read out: the speaker under it, which turns into Pause (or Carry on) with
-// Stop beside it while it reads. Busy (dimmed) while the server makes the sound.
+// Whether a tap on a text is a tap to hear it (the phone): not on a link, not the end of selecting words.
+export function isHearTap(e) {
+  if (!e) return true;
+  const t = e.target;
+  if (t && t.closest && t.closest('a')) return false;
+  try {
+    const sel = typeof getSelection !== 'undefined' ? getSelection() : null;
+    if (sel && !sel.isCollapsed && String(sel).trim() && e.currentTarget && e.currentTarget.contains(sel.anchorNode)) return false;
+  } catch (x) { /* no selection */ }
+  return true;
+}
+// The phone: a tap on her text starts it, a tap on the same text while it reads stops it, another text switches.
+export function tapText(app, key, text, k, e) {
+  if (!isHearTap(e)) return undefined;
+  if (rt.reading === key) { stopReading(app); return undefined; }
+  return hear(app, key, text, k);
+}
+// A text of hers that can be read out. The Mac: a speaker beside it (txHearOn), which turns into Pause (or
+// Carry on) with Stop beside it while it reads. The phone: a tap on the text (txTap); the same buttons show
+// only while it reads (txActive). Busy (dimmed) while the server makes the sound.
 export function hearVals(app, st, key, text, k) {
   const ph = st.txHearing === key ? (st.txHearState || 'busy') : '';
-  return { txHearOn: true, txPlay: () => speaker(app, key, text, k), txStop: () => stopReading(app),
+  return { txHearOn: true, txActive: !!ph, txTap: (e) => tapText(app, key, text, k, e), txCur: 'pointer',
+    txPlay: () => speaker(app, key, text, k), txStop: () => stopReading(app),
     txSpk: ph === '' || ph === 'busy', txPause: ph === 'playing', txResume: ph === 'paused', txStopOn: ph === 'playing' || ph === 'paused',
     txPlayLabel: ph === 'playing' ? 'Pause' : ph === 'paused' ? 'Carry on' : 'Read this out', txBusy: ph === 'busy' ? 'true' : 'false', txOp: ph === 'busy' ? '0.45' : '1' };
 }
-export const NO_HEAR = { txHearOn: false };
+export const NO_HEAR = { txHearOn: false, txActive: false, txCur: 'auto' };
