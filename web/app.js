@@ -66,6 +66,9 @@ function pressStyle() {
     + 'button,a,label,summary,[role=button],[data-press],[data-press] *{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}'
     + 'input,textarea,select,[contenteditable],[contenteditable] *{-webkit-user-select:text;user-select:text;-webkit-touch-callout:default}';
   document.head.appendChild(el);
+  // No zooming by pinch either (30 November 2026): iOS fires its own gesture events for a pinch, also where a
+  // touch-action rule doesn't reach; stopping them keeps the layout the size it was drawn at.
+  for (const ev of ['gesturestart', 'gesturechange', 'gestureend']) document.addEventListener(ev, (e) => e.preventDefault(), { passive: false });
   // a long touch on something you press opens no menu (a right click with a mouse still does)
   let touch = false;
   document.addEventListener('pointerdown', (e) => { touch = e.pointerType === 'touch' || e.pointerType === 'pen'; }, true);

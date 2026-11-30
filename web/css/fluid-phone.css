@@ -28,7 +28,9 @@ html, body { margin: 0; height: 100%; overflow: hidden; overscroll-behavior: non
 [style*="max-width: 280px"] { max-width: min(280px, 78vw) !important; }
 
 /* Going back by a swipe from the left edge and pulling a sheet down: the page leaves sideways moves to
-   HQ and keeps vertical scrolling and pinch zoom for the browser. A scroller that moves sideways (the
-   Today row) is its own scroll container and keeps panning sideways. */
-html:root, html:root body { touch-action: pan-y pinch-zoom; }
-.pad, [style*="overflow-y: auto"] { touch-action: pan-y pinch-zoom; }
+   HQ and keeps vertical scrolling for the browser. A scroller that moves sideways (the Today row) is
+   its own scroll container and keeps panning sideways.
+   No pinch zoom anywhere (30 November 2026): it's an app, its layout stays the size it was drawn at;
+   with the viewport's maximum-scale=1 the phone also no longer zooms in when a text box is tapped. */
+html:root, html:root body { touch-action: pan-y; }
+.pad, [style*="overflow-y: auto"] { touch-action: pan-y; }
