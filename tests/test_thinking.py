@@ -135,6 +135,18 @@ need(brain.SHOW_THINKING.get("display") == "summarized", "the session asks for h
 import config  # noqa: E402
 
 need(isinstance(config.CALL_THOUGHTS, bool) and isinstance(config.TEXT_THOUGHTS, bool), "calls and chats have a switch each")
+# an older Claude Code doesn't know the option and would fail every answer: her thinking is only asked for from the version it was tried with
+import stat as _stat, tempfile as _tf
+_d = _tf.mkdtemp()
+def _fake_cli(ver):
+    p_ = os.path.join(_d, "claude-" + ver.replace(".", "_").split()[0])
+    open(p_, "w").write("#!/bin/sh\necho '%s'\n" % ver)
+    os.chmod(p_, 0o755)
+    return p_
+need(config.thoughts_known(_fake_cli("2.1.100 (Claude Code)")) is False, "an older Claude Code isn't asked for her thinking")
+need(config.thoughts_known(_fake_cli("%d.%d.%d (Claude Code)" % config.THOUGHTS_FROM)) is True, "the version it was tried with is")
+need(config.thoughts_known(_fake_cli("9.0.0 (Claude Code)")) is True, "a newer one is")
+need(config.thoughts_known(_fake_cli("hello")) is False and config.thoughts_known("/nonexistent/claude") is False, "one that can't be read isn't")
 
 # ---------------------------------------------------------------- on a call: kept in the saved call, never as something said
 import transcript  # noqa: E402

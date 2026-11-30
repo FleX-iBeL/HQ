@@ -106,8 +106,55 @@ DOCS_SERVER = "mcp__claude_ai_Claude_Docs"
 # 30 November 2026, her thinking on the page while she works (app/thoughts.py): her session asks for it as text. One switch
 # for calls and one for the chats, both on; set one to 0 (switches.env or the environment) to stop asking for it there.
 # Off, the page still counts the seconds and shows her steps; only her thinking is left out.
-CALL_THOUGHTS = _switch("HQ_CALL_THOUGHTS")
-TEXT_THOUGHTS = _switch("HQ_TEXT_THOUGHTS")
+# A safety for every other HQ: her thinking is asked for with an option an older Claude Code doesn't know, and a Claude
+# Code that doesn't know it fails to start, so every answer would fail. It is only asked for when this computer's Claude
+# Code is at least the version it was tried with; on an older one the page still counts the seconds and shows her steps.
+# The answer is kept in scratch/ per Claude Code file (its path, size and time), so it costs one quick look per update of it.
+THOUGHTS_FROM = (2, 1, 286)
+
+
+def claude_version(cli: str | None = None) -> tuple:
+    """This computer's Claude Code version as numbers, () when it can't be read."""
+    import json as _json
+    import re as _re
+    import subprocess as _sp
+    exe = cli or CLAUDE_CLI
+    try:
+        st = os.stat(exe)
+        key = f"{os.path.realpath(exe)}|{st.st_size}|{int(st.st_mtime)}"
+    except OSError:
+        return ()
+    keep = SCRATCH / "claude-version.json"
+    try:
+        d = _json.loads(keep.read_text(encoding="utf8"))
+        if d.get("key") == key:
+            return tuple(d.get("version") or ())
+    except (OSError, ValueError):
+        pass
+    try:
+        out = _sp.run([exe, "--version"], capture_output=True, text=True, timeout=15).stdout
+        m = _re.search(r"(\d+)\.(\d+)\.(\d+)", out or "")
+        ver = tuple(int(x) for x in m.groups()) if m else ()
+    except (OSError, _sp.SubprocessError):
+        ver = ()
+    try:
+        SCRATCH.mkdir(parents=True, exist_ok=True)
+        keep.write_text(_json.dumps({"key": key, "version": list(ver)}), encoding="utf8")
+    except OSError:
+        pass
+    return ver
+
+
+def thoughts_known(cli: str | None = None) -> bool:
+    """Whether this computer's Claude Code is new enough to be asked for her thinking (HQ_THOUGHTS_ANY=1 skips the look)."""
+    if os.environ.get("HQ_THOUGHTS_ANY") == "1":
+        return True
+    v = claude_version(cli)
+    return bool(v) and v >= THOUGHTS_FROM
+
+
+CALL_THOUGHTS = _switch("HQ_CALL_THOUGHTS") and thoughts_known()
+TEXT_THOUGHTS = _switch("HQ_TEXT_THOUGHTS") and thoughts_known()
 
 
 def light_switches() -> str:
