@@ -10,13 +10,15 @@
 import * as demo from './demo/texts.js';
 import { rich } from '../engine.js';
 import { fit, fitRef, fitBoxes, coarse } from './call.js';
+import * as speech from './speech.js';
 
 export const NAME = 'texts';
 export const WIRED = true;
 export const LOADING_OK = true;
 export { demo };
 
-export const start = { chatAgent: 'donna', textTo: 'donna', logAgent: 'donna', textsOn: false, retried: false, txLog: null };
+export const start = { chatAgent: 'donna', textTo: 'donna', logAgent: 'donna', textsOn: false, retried: false, txLog: null,
+  txTalkBox: '', txTalkPhase: '', txHearing: '' }; // talking into a box and hearing her texts: logic/speech.js
 
 const ORDER = ['donna', 'pepper', 'mp'];
 const toBubbles = (arr, ag) => arr.map((b) => (b[0] === 'm'
@@ -482,6 +484,7 @@ function demoVals(st, ctx, D) {
       txFailed: showFailed ? [{ t: 'Can you book the car wash too?', retry }] : [], txSendChat: nothing,
       txCallsLine: '', txCallsLineOn: false, txLogLength: '4 minutes', txLogLine: '', txLogLineOn: false, continueCall: () => app.startCall(st.space),
       txSwapOn: false, txSwap: nothing, txSwapName: '',
+      txTalk: speech.talkVals(app, st, false), // the microphone does nothing in the demo
       txBox: { grow: fitRef, hint: 'send', chat: { typed: (e) => { app.keepDraft('textsChat', e.target); fit(e.target); }, key: nothing },
         space: { typed: (e) => { app.keepDraft('textsSpace', e.target); fit(e.target); }, key: nothing }, home: { typed: (e) => { app.keepDraft('textsHome', e.target); fit(e.target); }, key: nothing } }
     }
@@ -490,7 +493,9 @@ function demoVals(st, ctx, D) {
 
 // Bubbles for one agent's chat, the design's colours. withPills: a day pill item between days
 // (the chat screen); without, a day is a small centred bubble (Thread's conversation).
-function bubblesFor(k, D, ag, withPills) {
+// hearOf(key, text): what makes one of her texts heard with a tap (speech.hearVals); his never.
+export function bubblesFor(k, D, ag, withPills, hearOf) {
+  const NO = speech.NO_HEAR;
   const line = D.lines[k];
   const msgs = line ? line.msgs : [];
   const pend = (D.pending[k] || []).filter((p) => p.state !== 'failed');
@@ -504,19 +509,20 @@ function bubblesFor(k, D, ag, withPills) {
     lastDay = dk;
     if (dk === firstDay && withPills) return; // the chat screen's first day is the pill above the list
     if (dk === firstDay && daysAgo(at) === 0) return; // Thread's list starts under its own Today
-    out.push(withPills ? { txPill: dayWord(at) } : { t: dayWord(at), align: 'center', bg: '#f2f2f5', fg: '#55555c', radius: '10px' });
+    out.push(withPills ? { txPill: dayWord(at) } : Object.assign({ t: dayWord(at), align: 'center', bg: '#f2f2f5', fg: '#55555c', radius: '10px' }, NO));
   };
   // his texts: links and line breaks; hers formatted (bold, lists, links); each with its time in the corner
-  const mine = (t, at) => ({ t: rich(t, { marks: false, at: at ? clock(at) : '' }), align: 'flex-end', bg: '#22c55e', fg: '#052e16', radius: '20px 20px 6px 20px', txText: true });
-  for (const m of msgs) {
+  const mine = (t, at) => Object.assign({ t: rich(t, { marks: false, at: at ? clock(at) : '' }), align: 'flex-end', bg: '#22c55e', fg: '#052e16', radius: '20px 20px 6px 20px', txText: true }, NO);
+  msgs.forEach((m, i) => {
     pill(m.at);
     out.push(m.from === 'me' ? mine(m.text, m.at)
-      : { t: rich(m.text, { at: clock(m.at) }), align: 'flex-start', bg: m.quiet ? 'transparent' : ag.tint, fg: m.quiet ? '#64748b' : '#0f172a', radius: '20px 20px 20px 6px', txText: true });
-  }
+      : Object.assign({ t: rich(m.text, { at: clock(m.at) }), align: 'flex-start', bg: m.quiet ? 'transparent' : ag.tint, fg: m.quiet ? '#64748b' : '#0f172a', radius: '20px 20px 20px 6px', txText: true },
+        hearOf ? hearOf(k + ':' + (m.id || m.at) + ':' + i, m.text) : NO));
+  });
   for (const p of pend) { pill(p.at); out.push(mine(p.text, p.state === 'sent' ? p.at : 0)); }
   // while her answer is on its way
   const sending = pend.some((p) => p.state === 'sent');
-  if (line && !line.off && (line.waiting || sending)) out.push({ t: ag.name + ' is typing…', align: 'flex-start', bg: 'transparent', fg: '#64748b', radius: '20px 20px 20px 6px', txText: true, txTyping: true });
+  if (line && !line.off && (line.waiting || sending)) out.push(Object.assign({ t: ag.name + ' is typing…', align: 'flex-start', bg: 'transparent', fg: '#64748b', radius: '20px 20px 20px 6px', txText: true, txTyping: true }, NO));
   return out;
 }
 
@@ -615,11 +621,13 @@ function realVals(st, ctx, D0) {
     : (D.log && D.log.name === st.txLog ? D.log : null);
   const agentByName = (n) => ORDER.map((k) => AG[k]).find((a) => a.name === n);
   const logAg = (log && agentByName(log.agent)) || sa;
-  const logBubbles = log ? (log.lines || []).filter((l) => l.text).map((l) => {
-    if (l.who !== 'hq' && l.who !== 'filler') return { who: 'You', t: rich(l.text, { marks: false }), nc: '#15803d', fc: l.cancelled ? '#94a3b8' : '#0f172a', fs: '16px', fw: '500', deco: l.cancelled ? 'line-through' : 'none' };
+  // her lines are read out again with a tap (not while a call is on: speech.js says so)
+  const hearLine = (l, i, who) => speech.hearVals(app, st, 'log:' + (log.name || 'live') + ':' + i, l.text, ORDER.find((x) => AG[x] === who) || 'donna', who.accent);
+  const logBubbles = log ? (log.lines || []).filter((l) => l.text).map((l, i) => {
+    if (l.who !== 'hq' && l.who !== 'filler') return Object.assign({ who: 'You', t: rich(l.text, { marks: false }), nc: '#15803d', fc: l.cancelled ? '#94a3b8' : '#0f172a', fs: '16px', fw: '500', deco: l.cancelled ? 'line-through' : 'none' }, speech.NO_HEAR);
     const who = agentByName(l.agent) || logAg;
-    if (l.who === 'filler') return { who: who.name, t: rich(l.text, { marks: false }), nc: who.accent, fc: '#64748b', fs: '14px', fw: '400', deco: 'none' };
-    return { who: who.name, t: rich(l.text), nc: who.accent, fc: '#0f172a', fs: '16px', fw: '400', deco: 'none' };
+    if (l.who === 'filler') return Object.assign({ who: who.name, t: rich(l.text, { marks: false }), nc: who.accent, fc: '#64748b', fs: '14px', fw: '400', deco: 'none' }, hearLine(l, i, who));
+    return Object.assign({ who: who.name, t: rich(l.text), nc: who.accent, fc: '#0f172a', fs: '16px', fw: '400', deco: 'none' }, hearLine(l, i, who));
   }) : [];
   let txLogLength = '…';
   if (log) {
@@ -641,6 +649,10 @@ function realVals(st, ctx, D0) {
     if (!name) { app.say('The call is still being saved. Try again in a moment.'); return; }
     app.startCall(k, { continue: name });
   };
+
+  // Her texts heard with a tap; a call starting on this page stops a reading or a recording.
+  const hearIn = (k, ag) => (key, text) => speech.hearVals(app, st, key, text, k, ag.accent);
+  if (st.onCall && (speech.rt.phase || speech.rt.reading)) setTimeout(() => speech.stopAll(app), 0);
 
   // One tap between Donna's and Moneypenny's chats (when this HQ has Moneypenny's line)
   const other = st.chatAgent === 'donna' ? 'mp' : st.chatAgent === 'mp' ? 'donna' : null;
@@ -677,7 +689,7 @@ function realVals(st, ctx, D0) {
     values: {
       chat: { space: () => { sendFrom('textsSpace', st.space); openChat(st.space); }, textTo: () => { sendFrom('textsHome', st.textTo); openChat(st.textTo); } },
       cha, tt: AG[st.textTo], textChips,
-      bubbles: bubblesFor(st.chatAgent, D, cha, true), spaceBubbles: bubblesFor(st.space, D, sa, false), chatList,
+      bubbles: bubblesFor(st.chatAgent, D, cha, true, hearIn(st.chatAgent, cha)), spaceBubbles: bubblesFor(st.space, D, sa, false, hearIn(st.space, sa)), chatList,
       textsOff: !!txPushLine, toggleTexts: () => bell(app),
       bellBtnBg: on ? cha.tint : '#ffffff', bellBtnFg: on ? cha.accent : '#0f172a', bellAria: on ? 'Her texts are on' : 'Turn her texts on',
       showFailed: failed.length > 0, retry: () => { if (failed[0]) failed[0].retry(); },
@@ -687,6 +699,8 @@ function realVals(st, ctx, D0) {
       txSwapOn, txSwap, txSwapName: other ? AG[other].name : '',
       // the typing boxes grow; Enter sends on a computer and is a new line on a phone (chat, a space, home)
       txBox: boxes(app, st),
+      // the microphone next to Send: what he says goes into the box, never sent by itself
+      txTalk: speech.talkVals(app, st, true),
       txCallsLine, txCallsLineOn: !!txCallsLine, txLogLength, txLogLine, txLogLineOn: !!txLogLine, continueCall
     }
   };

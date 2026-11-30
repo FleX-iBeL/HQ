@@ -4,6 +4,8 @@ What was added and changed in each version of HQ, newest first. The small grey v
 
 ## Coming next
 
+- You can talk instead of typing in every chat: tap the microphone next to Send, talk, and tap it again (or hold it while you talk and let go). What you said lands in the box after anything you already typed, and nothing goes until you press Send, so you can fix a word first. It gives the same little buzz and low sound as holding Mute on a call.
+- Tap one of their texts to hear it in her own voice, the one you picked for her in Settings. Tap it again to stop, or tap another one. Her lines in a past call play again the same way. Your own texts aren't read out, and nothing plays or listens while you're on a call.
 - The Mac app is only HQ now. The old bar across the top (the watchdog dog, the Call, Status and texts tabs, the zoom buttons) is gone: everything it led to lives inside HQ itself. You move the window by its top edge like any Mac app, a new text still gives a Mac notification and a number on the Dock icon, and Turn everything on is in the View menu. An update rebuilds the Mac app by itself.
 
 ## 1.2.0 · 27 November 2026

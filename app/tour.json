@@ -280,6 +280,13 @@
      }
     },
     {
+     "title": "Talk instead of typing",
+     "text": "Next to Send there's a microphone: tap it, say your text, and tap it again, or hold it while you talk and let go. Your words land in the box, after anything you typed, and nothing goes until you press Send. Tap one of her texts to hear it in her voice; tap it again to stop.",
+     "go": "donna",
+     "space": "donna",
+     "spot": "[data-tx-talk]"
+    },
+    {
      "title": "Nudge me until it's done",
      "text": "Something you keep putting off? Ask her to keep nudging you until it's done. She decides how often, more when it matters or a deadline is close, never at night. Her nudges stand at the top of her space; say done and she stops.",
      "go": "donna",

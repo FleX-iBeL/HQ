@@ -295,6 +295,13 @@ function buzz(voiceOn) {
   } catch (e) { /* no tick */ }
 }
 const TALK_SOUND_MS = 180;
+// The same moment outside a call (talking into a text box, logic/speech.js): the buzz and the low sound,
+// the low one silent with her voice off. wakeSound() on the press itself, so the sound may play later.
+export { HOLD_MS, TALK_SOUND_MS, startAudio as wakeSound };
+export function talkCue(voiceOn) {
+  buzz(voiceOn);
+  if (rt.audioCtx && voiceOn) beep('triangle', 330, 210, 0.22, 0.13);
+}
 function talkSound(app) {
   if (!rt.audioCtx || !app.state.voiceOn) return;
   beep('triangle', 330, 210, 0.22, 0.13);
