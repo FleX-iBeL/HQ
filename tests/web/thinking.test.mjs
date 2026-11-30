@@ -91,3 +91,15 @@ need(texts.includes('· the calendar'), 'a step shows as one quiet line between 
 
 console.log(fails.length ? 'FAILED: ' + fails.join('; ') : 'All passed.');
 process.exit(fails.length ? 1 : 0);
+
+// ---------------------------------------------------------------- one sentence a line, more air between thoughts
+{
+  const eng = await import(path.join(ROOT, 'web', 'engine.js'));
+  const s = eng.sentencesOf('First one. Second one, e.g. this, goes on. Dr. Smith is at 10.30. Done? Yes');
+  need(s.length === 5 && s[1] === 'Second one, e.g. this, goes on.' && s[2] === 'Dr. Smith is at 10.30.', 'running text is cut into its sentences, not at an abbreviation or inside a number');
+  need(eng.sentencesOf('- one\n- two').length === 1, 'a list stays whole');
+  need(eng.sentencesOf('Para one. Still one.\n\nPara two!').length === 3, 'paragraphs are cut too');
+  const es = fs.readFileSync(path.join(ROOT, 'web', 'engine.js'), 'utf8');
+  const sg = Number((es.match(/SENT_GAP = (\d+)/) || [])[1]), pg = Number((es.match(/PIECE_GAP = (\d+)/) || [])[1]);
+  need(sg > 0 && pg > sg, 'a little air between sentences, more between one thought and the next');
+}

@@ -290,14 +290,44 @@ const THINK_STYLE = 'display: flex; flex-direction: column; justify-content: fle
 const THINK_ALL_STYLE = 'display: block; margin-top: 4px; font-size: 12px; line-height: 16px; font-style: italic; font-weight: 400; opacity: 0.8; overflow-wrap: anywhere';
 const THOUGHT_STYLE = 'display: block; margin: 0 0 6px; font-size: 12px; line-height: 16px; font-style: italic; font-weight: 400; opacity: 0.75; overflow-wrap: anywhere';
 const span = (k, style, text, extra) => ({ k, name: 'span', svg: false, attrs: Object.assign({ style: styleLens ? lensed(style) : style }, extra || {}), on: {}, src: {}, kids: [{ k: k + '.t', text }] });
-// Her thinking, piece by piece (30 November 2026): a thought is drawn by the same rich text as her answers (paragraphs,
-// line breaks, bold, lists, a heading line), a step as one plain line "· the to-do list"; each piece its own block.
+// Each sentence of a thought on a line of its own with a little air, and more air between one thought and the next
+// (30 November 2026, his words: "i would prefer each new sentence moved to a new line (with some white space) and then
+// more white space between new received thoughts"): it's small text, and on a phone a block of it is too much.
+const SENT_GAP = 5, PIECE_GAP = 14;
+const NOT_AN_END = /(?:^|[\s(])(?:e\.g|i\.e|etc|vs|mr|mrs|ms|dr|prof|no|nr|st|approx|ca|incl)\.$/i;
+// A paragraph of running text cut into its sentences. A list, a heading or anything with its own line breaks stays whole.
+export function sentencesOf(text) {
+  const out = [];
+  for (const para of String(text || '').split(/\n{2,}/)) {
+    const p = para.trim();
+    if (!p) continue;
+    if (/\n/.test(p) || /^(?:[-*•#>]|\d+[.)])\s/.test(p)) { out.push(p); continue; }
+    const re = /[.!?…]+["'”’)\]]*\s+/g;
+    let from = 0, m;
+    while ((m = re.exec(p))) {
+      const end = m.index + m[0].length, sen = p.slice(from, end).trim(), next = p.slice(end);
+      // not an end: an abbreviation, or what follows starts small (so the sentence goes on)
+      if (NOT_AN_END.test(sen) || /^[a-z,;:)]/.test(next)) continue;
+      if (sen) out.push(sen);
+      from = end;
+    }
+    const cur = p.slice(from);
+    if (cur.trim()) out.push(cur.trim());
+  }
+  return out;
+}
+const block = (key, gap, kids) => ({ k: key, name: 'span', svg: false, attrs: { style: styleLens ? lensed('display: block; margin-top: ' + gap + 'px') : 'display: block; margin-top: ' + gap + 'px' }, on: {}, src: {}, kids });
+// Her thinking, piece by piece (30 November 2026): a thought is drawn by the same rich text as her answers (bold, lists,
+// a heading line), one sentence a line; a step as one plain line "· the to-do list"; each piece its own block.
 const thinkPieces = (items, k) => items.map((i, j) => {
-  const key = k + j;
-  if (i.k === 's') return span(key, 'display: block; margin-top: 4px', '· ' + i.x);
-  const kids = [];
-  richVNodes(richTree(new Rich(i.x)), key + '~', kids, null);
-  return { k: key, name: 'span', svg: false, attrs: { style: styleLens ? lensed('display: block; margin-top: 4px') : 'display: block; margin-top: 4px' }, on: {}, src: {}, kids };
+  const key = k + j, gap = j ? PIECE_GAP : 4;
+  if (i.k === 's') return block(key, gap, [{ k: key + '.t', text: '· ' + i.x }]);
+  const lines = sentencesOf(i.x).map((sen, n) => {
+    const kids = [];
+    richVNodes(richTree(new Rich(sen)), key + '~' + n + '~', kids, null);
+    return block(key + '~' + n, n ? SENT_GAP : 0, kids);
+  });
+  return block(key, gap, lines);
 });
 function richOut(r, base, out) {
   if (r.thought) {
