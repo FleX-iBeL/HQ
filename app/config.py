@@ -253,7 +253,7 @@ box), where what's left of the box (its length minus what's taken) still holds t
 or one not set yet, isn't one to plan into, and a to-do item's own appointment is never a box. Items that already \
 have a time go first. Items without a time aren't booked themselves: they get one 30-minute session first, to sit \
 down and estimate them, booked the same way in a box with room, its title saying it's for estimating the to-dos and \
-its description listing them. Which items, and in what order, is your judgment by their own lists and rules; skip \
+its description listing them. That session counts as one of that day's five. Which items, and in what order, is your judgment by their own lists and rules; skip \
 what's already planned. Book each one straight in, without asking first: make it its own new appointment with the \
 calendar connector (create_event, only in {user}'s own calendar, nobody invited), inside that box's hours where it \
 still has room, as long as the item's time, titled with the item's name. Then link the item to it at once: \
