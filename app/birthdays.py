@@ -123,23 +123,30 @@ def open_ones(now: float | None = None, folder: Path | None = None) -> list[dict
     return sorted(have.values(), key=lambda b: (b["date"], b["title"]))
 
 
-def update(now: float | None = None, write: bool = True) -> tuple[list[dict], bool]:
-    """On the main, every minute (direct_line.watch): today's birthdays not seen before are kept as open. (the new ones,
-    whether this was the very first look). The first look only takes stock, as the very important mail's does."""
+def update(now: float | None = None, write: bool = True, up: bool = True) -> tuple[list[dict], bool]:
+    """On the main, every minute (direct_line.watch): today's birthdays not seen before are kept as open, from midnight on,
+    so a call after midnight can already name them. The text waits for the morning: only once he's up for the day (`up`)
+    are the open ones that weren't texted yet given back, once. (the ones to text now, whether this was the very first
+    look). The first look only takes stock, as the very important mail's does."""
     t = now or time.time()
     with _Lock():
         s = _read()
         first = not s.get("started")
-        known = set(s.get("open") or {}) | set(s.get("closed") or {})
+        s.setdefault("open", {})
+        s.setdefault("closed", {})
+        known = set(s["open"]) | set(s["closed"])
         new = [b for b in today_in_calendar(t) if b["key"] not in known]
-        if (new or first) and write:
-            s.setdefault("open", {})
-            s.setdefault("closed", {})
-            for b in new:
-                s["open"][b["key"]] = {"title": b["title"], "date": b["date"], "since": t}
+        for b in new:  # the first look's are taken as told already
+            s["open"][b["key"]] = {"title": b["title"], "date": b["date"], "since": t, "texted": first}
+        tell = [] if first or not up else [
+            {"key": k, "title": v.get("title", ""), "date": v.get("date", "")} for k, v in s["open"].items()
+            if isinstance(v, dict) and v.get("texted") is False and k not in s["closed"]]
+        for b in tell:
+            s["open"][b["key"]]["texted"] = True
+        if (new or first or tell) and write:
             s["started"] = True
             _write(s)
-    return new, first
+    return sorted(tell, key=lambda b: (b["date"], b["title"])), first
 
 
 def done(words: str, what: str = "", now: float | None = None) -> dict:

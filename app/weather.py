@@ -835,6 +835,16 @@ def asleep_at(now: float | None = None, s: dict | None = None, evs: list[dict] |
     return asleep(loc, _cal(evs), tz)
 
 
+def up_today(now: float | None = None, s: dict | None = None, evs: list[dict] | None = None) -> bool:
+    """He's up for the day: awake now, and past the time he wakes up today (woke()). So something meant for the morning
+    doesn't go at midnight while he's still awake from the day before."""
+    now = now or time.time()
+    s = _read() if s is None else s
+    loc, tz = _loc(now, s)
+    evs = _cal(evs)
+    return not asleep(loc, evs, tz) and loc >= woke(loc, evs, tz)
+
+
 def morning_due(now: float | None = None, s: dict | None = None, evs: list[dict] | None = None) -> bool:
     """H212: he's up, the morning text hasn't gone yet today, and he woke up under MORNING_LATE ago."""
     if not on():

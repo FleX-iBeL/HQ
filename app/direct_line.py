@@ -1021,6 +1021,19 @@ def asleep(t: float | None = None) -> bool:
         return False
 
 
+def up_today(t: float | None = None) -> bool:
+    """He's up for the day (weather.up_today: awake and past the time he wakes up today). A test says so itself: HQ_UP,
+    else whatever it said about him being asleep."""
+    if hqpaths.under_test() or os.environ.get("HQ_ASLEEP") or os.environ.get("HQ_UP"):
+        return os.environ["HQ_UP"] == "1" if os.environ.get("HQ_UP") else os.environ.get("HQ_ASLEEP") != "1"
+    try:
+        sys.path.insert(0, str(ROOT / "app"))
+        import weather as _w
+        return _w.up_today(t or time.time())
+    except Exception:
+        return not asleep(t)
+
+
 def can_wait(why: str, facts: str) -> str:
     """What of this text can wait for the morning: all of it, part of a "down" text, or nothing ('')."""
     if why in CANT_WAIT or (why == "mail" and SECURITY.search(facts or "")):
@@ -1452,10 +1465,11 @@ def watch(*, main: bool = True, incidents_data: list | None = None,
                 _write(folder() / "state.json", shared)
     # A birthday today (1 December 2026): told like a new very important mail, once, on the main; named at every start
     # until he says he's done something (birthdays.py, open_loops, the briefing).
+    # It's open from midnight (a call then names it); the text itself goes in the morning, once he's up for the day.
     if main:
         try:
             import birthdays as _bd
-            new, first_bd = _bd.update(now, write=not dry)
+            new, first_bd = _bd.update(now, write=not dry, up=up_today(now))
             if not first_bd:
                 for b in new:
                     out.append(("birthday", b["title"]))

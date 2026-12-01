@@ -122,4 +122,18 @@ need(birthdays.lines(nxt) == [] and birthdays.note(nxt) == "", "then it's gone")
 save([course, partner, box, own, bday])  # a calendar read that still shows today's birthday doesn't bring it back
 need(birthdays.lines(now) == [] and birthdays.update(now)[0] == [], "a let-go birthday never comes back")
 need(not birthdays.done("nobody", now=nxt)["ok"], "a name that isn't open is refused")
+# the text waits for the morning: open from midnight (a call names it), texted only once he's up for the day
+late = ev("b2", "Alex Example's birthday", today, tomorrow, "Main", all_day=True, kind="BIRTHDAY")
+save([course, partner, box, own, late])
+os.environ["HQ_UP"] = "0"  # after midnight, still awake from the day before
+out = direct_line.watch(main=True, dry=False, incidents_data=[], inbox=tmp / "inbox.md", spawn=lambda *a, **k: None)
+need(not [o for o in out if o[0] == "birthday"], f"no birthday text before he's up for the day: {out}")
+need(any("Alex Example's birthday" in l for l in birthdays.lines(now)), "but it's open, so a call then names it")
+need("Alex Example's birthday" in open_loops.call_note(open_loops.read(tmp)), "a call after midnight names it")
+os.environ["HQ_UP"] = "1"  # the morning
+out = direct_line.watch(main=True, dry=True, incidents_data=[], inbox=tmp / "inbox.md")
+need(("birthday", "Alex Example's birthday") in out, f"the text still comes in the morning: {out}")
+need([b["title"] for b in birthdays.update(now)[0]] == ["Alex Example's birthday"], "once")
+need(birthdays.update(now)[0] == [], "and not again")
+os.environ.pop("HQ_UP", None)
 done()
