@@ -90,6 +90,7 @@ WRITES = {"jobs": {"mail-on", "mail-off", "mail-fast", "mail-hourly"},  # the ma
           "direct_line": {"put", "reply-bg"},  # a line of a text thread (Donna's, the team line, the coaching line); her answer runs on the main
           "notes": {"put", "clear-id", "restore-id"},  # his quick notes, like the text lines
           "about_self": {"add"},  # what an agent says about herself, written by the main
+          "birthdays": {"done"},  # a birthday let go on his word (app/birthdays.py), written by the main
           # the page's other writers and a chat's commit, so a tap on the backup lands on the main
           "features": {"on", "off"}, "kinds": {"rename", "colour", "reset"}, "appt_notes": {"add", "clear"},
           "workflows": {"on", "off"}, "planning": {"mark"},
@@ -104,6 +105,7 @@ SCRIPTS = {"todo": os.path.join(os.path.dirname(HERE), "app", "todo.py"),
            "direct_line": os.path.join(os.path.dirname(HERE), "app", "direct_line.py"),  # H225, F58; the rest are routine/<script>.py
            "notes": os.path.join(os.path.dirname(HERE), "app", "notes.py"),  # F102
            "about_self": os.path.join(os.path.dirname(HERE), "app", "about_self.py"),  # F102
+           "birthdays": os.path.join(os.path.dirname(HERE), "app", "birthdays.py"),  # a birthday let go
            **{k: os.path.join(os.path.dirname(HERE), "app", f"{k}.py")  # F115: the page's other writers
               for k in ("features", "kinds", "appt_notes", "workflows", "planning", "backend")}}
 PASS_ENV = ("HQ_PINGS_BY",  # what a handed request may carry over to the main (who asked, for her notes)
@@ -117,6 +119,7 @@ PASS_ENV = ("HQ_PINGS_BY",  # what a handed request may carry over to the main (
 ONE_WRITER = ("HQ/roadmap.md", "coaching/log.md", "inbox.md", "challenges.md", "HQ/games.json", "HQ/lists.json", "HQ/coaching.json",
               "HQ/sprint.json",  # H269: the planning's ranks
               "HQ/calendar-todo.json",  # H243: which block a to-do is planned in
+              "HQ/birthdays.json",  # the birthdays still open and the ones let go (app/birthdays.py)
               "HQ/usage-plan.json",  # F107: the plan in use
               "HQ/kept-from-both.md")  # F115: what both computers had, the main's kept, the other's words here
 

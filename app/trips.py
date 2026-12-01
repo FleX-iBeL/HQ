@@ -953,9 +953,12 @@ def check(now: float | None = None, dry: bool = False) -> list[tuple[str, str]]:
                     continue  # nothing known about where it is: no trip
                 s["trips"][key] = {**rec, "why_not": str(x), "planned": t, "start": e.get("start", ""), "title": e.get("title", "")}
         ms = modes()
-        live = [(k, r) for k, r in s["trips"].items() if r.get("on") and r.get("link") and mode_of(r, ms) == "transit"
+        # 1 December 2026: travel HQ switched on by itself is only for his own calendar (agenda.counts); one he turned on
+        # by hand stays
+        theirs = {k for k, r in s["trips"].items() if r.get("by") == "auto" and k in by and not agenda.counts(by[k])}
+        live = [(k, r) for k, r in s["trips"].items() if k not in theirs and r.get("on") and r.get("link") and mode_of(r, ms) == "transit"
                 and 0 <= _ts((by.get(k) or r).get("start", "")) - t <= LIVE_BEFORE]
-        driving = [(k, r) for k, r in s["trips"].items() if r.get("on") and r.get("points") and mode_of(r, ms) == "car"
+        driving = [(k, r) for k, r in s["trips"].items() if k not in theirs and r.get("on") and r.get("points") and mode_of(r, ms) == "car"
                    and 0 <= _ts((by.get(k) or r).get("start", "")) - t <= DRIVE_BEFORE]
         for key, rec in driving:  # H230: the traffic, every DRIVE_EVERY
             if t - float((rec.get("drive") or {}).get("asked") or 0) >= DRIVE_EVERY - 30:

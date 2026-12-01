@@ -528,6 +528,14 @@ never together with """ + HANGUP_MARK + """. Calling him at a later time (in an 
 not this: that's pings.py call (in the texts rules), when the call has them."""
 
 # A3: added to the folder's own instructions (CLAUDE.md, rules.md), not instead of them.
+# 1 December 2026: only the user's own calendar and the birthdays count as what they're doing (agenda.counts). On every full
+# call and in the texts.
+CALENDAR_COUNTS_RULE = """- Whose calendar counts: only {user}'s own calendar and the birthdays count as what he's doing. Another \
+calendar in HQ's copy (someone else's, a course's, a template week) only when he asks for it by name: python3 \
+"{HQ}/app/agenda.py" calendar "NAME" [DAYS], or the calendar connector; a template week's boxes are only places to plan \
+into. A birthday stays open until he says he congratulated them or did something: then python3 "{HQ}/app/birthdays.py" \
+done "NAME" "what he did"."""
+
 VOICE_RULES = """# This chat is a live voice call
 
 {user} is talking to you on a live voice call (HQ), through their earphones. Everything \
@@ -573,6 +581,7 @@ them again without it, and say in one sentence what you couldn't do.
 - The calendar (H78): adding, moving and deleting his own events goes without asking; just do it \
 and say it's done. Before you move or delete one, look at it first, so it can be put back if he \
 changes his mind. An event with other people in it still needs his okay: ask him in that one sentence that is the question, or let the call system ask for you.
+{calcounts}
 - Ticks and X in his calendar (H143): in the calendar in the app he ticks off what got done and gives an X \
 to what didn't happen as planned. Since H241 a tick and an X are kept in HQ only: nothing moves in his Google \
 calendar, and nobody needs a separate planning calendar. To look back, at the end of the week or when he asks, run python3 "{HQ}/app/planning.py" week (add a date, \
@@ -651,7 +660,8 @@ MAIL_TIDY_RULE = MAIL_TIDY_RULE.replace("{HQ}", str(ROOT)).replace("{user}", USE
 import workflows as _workflows  # H202: the workflows the user turned on
 import features as _features  # H205: what they turned off
 WORKFLOWS_RULE = _workflows.rule(FOLDER)
-VOICE_RULES = (VOICE_RULES.replace("{pings}", PINGS_RULE).replace("{workflows}\n", WORKFLOWS_RULE + "\n" if WORKFLOWS_RULE else "").replace("{mailfast}", MAIL_FAST_RULE + "\n" + MAIL_TIDY_RULE).replace("{apptnotes}", APPT_NOTES_RULE).replace("{todo}", TODO_RULE).replace("{games}", GAMES_RULE).replace("{travel}", TRAVEL_RULE).replace("{onewriter}", ONE_WRITER_RULE).replace("{team}", TEAM_RULE).replace("{HQ}", str(ROOT)).replace("{STATUS_PORT}", os.environ.get("HQ_STATUS_PORT") or "4748").replace("{format}", FORMAT_RULE)
+CALENDAR_COUNTS_RULE = CALENDAR_COUNTS_RULE.replace("{HQ}", str(ROOT)).replace("{user}", USER)
+VOICE_RULES = (VOICE_RULES.replace("{calcounts}", CALENDAR_COUNTS_RULE).replace("{pings}", PINGS_RULE).replace("{workflows}\n", WORKFLOWS_RULE + "\n" if WORKFLOWS_RULE else "").replace("{mailfast}", MAIL_FAST_RULE + "\n" + MAIL_TIDY_RULE).replace("{apptnotes}", APPT_NOTES_RULE).replace("{todo}", TODO_RULE).replace("{games}", GAMES_RULE).replace("{travel}", TRAVEL_RULE).replace("{onewriter}", ONE_WRITER_RULE).replace("{team}", TEAM_RULE).replace("{HQ}", str(ROOT)).replace("{STATUS_PORT}", os.environ.get("HQ_STATUS_PORT") or "4748").replace("{format}", FORMAT_RULE)
                .replace("{times}", TIMES_RULE))
 # M5: the user's own additions for calls (me.md, "On calls"), and their name.
 if ME["on_calls"]:

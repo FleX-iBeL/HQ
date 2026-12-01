@@ -570,6 +570,9 @@ def week(day: datetime | None = None) -> str:
     seen, rows = set(), []
     for e in events:
         t = agenda._sort_key(e.get("start", ""))
+        if not agenda.counts(e):  # 1 December 2026: his own calendar and the birthdays only
+            seen.add(e["mark_id"])
+            continue
         if not a.timestamp() <= t < b.timestamp() or e["mark_id"] in seen:
             continue
         seen.add(e["mark_id"])

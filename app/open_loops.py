@@ -11,7 +11,7 @@ and on Deep alike, whatever else is loaded). The computer chat reads the same fi
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 INBOX = "inbox.md"
@@ -27,6 +27,7 @@ class OpenLoops:
     very_important: list[str]  # the item lines, without the leading "- " and without links
     to_check: int  # how many items wait under "To check"
     found: bool  # both sections were there
+    birthdays: list[str] = field(default_factory=list)  # 1 December 2026: open birthdays, named like the very important mail
 
 
 def _section(text: str, heading: str) -> list[str] | None:
@@ -43,21 +44,31 @@ def _section(text: str, heading: str) -> list[str] | None:
     return out
 
 
+def _birthdays() -> list[str]:
+    """The birthdays still open (birthdays.py): today's, and earlier ones he hasn't answered yet."""
+    try:
+        import birthdays
+        return birthdays.lines()
+    except Exception:
+        return []
+
+
 def read(folder: Path) -> OpenLoops:
     try:
         text = (folder / INBOX).read_text()
     except OSError:
-        return OpenLoops([], 0, False)
+        return OpenLoops([], 0, False, _birthdays())
     vi, tc = _section(text, VERY_IMPORTANT), _section(text, TO_CHECK)
     items = [_MD_LINK.sub(r"\1", _LINK.sub("", ln[2:])).strip() for ln in (vi or []) if ln.startswith("- ")]
     waiting = sum(1 for ln in (tc or []) if ln.startswith("- "))
-    return OpenLoops(items, waiting, vi is not None and tc is not None)
+    return OpenLoops(items, waiting, vi is not None and tc is not None, _birthdays())
 
 
 def call_note(loops: OpenLoops) -> str:
     """What the warm-up message tells the call about the open loops ("" when there's nothing)."""
+    bdays = _birthdays_note(loops.birthdays)
     if not loops.very_important:
-        return ""
+        return bdays
     items = "\n".join(f"- {it}" for it in loops.very_important)
     rest = (f" There {'is' if loops.to_check == 1 else 'are'} also {loops.to_check} other "
             f"mail{'' if loops.to_check == 1 else 's'} waiting under To check; mention that only in a few words, "
@@ -69,4 +80,19 @@ def call_note(loops: OpenLoops) -> str:
         "two, like an assistant with a heads-up (\"Oh, and one important thing is still open: ...\"). "
         "Every call, also when he heard it before. If he says one is resolved or not that important, "
         f"handle it as the mail list says.{rest}"
-    )
+    ) + (f"\n{bdays}" if bdays else "")
+
+
+def _birthdays_note(items: list[str]) -> str:
+    """1 December 2026: an open birthday is named at the start the same way, until he says he's done something."""
+    if not items:
+        return ""
+    try:
+        import birthdays
+        way = birthdays.close_way()
+    except Exception:
+        way = "the birthdays script's done"
+    return ("Birthdays, still open until he says he congratulated them or did something:\n"
+            + "\n".join(f"- {it}" for it in items) + "\n"
+            "Name these in your first reply too, every call, also when he heard it before. When he says he congratulated "
+            f"them or did something, let it go: {way}.")

@@ -698,8 +698,17 @@ def woke(loc: datetime, evs: list[dict], tz: str) -> datetime:
     return min(ends) if ends else loc.replace(hour=NIGHT[1], minute=0, second=0, microsecond=0)
 
 
+def _counts(e: dict) -> bool:
+    """Only his own calendar and the birthdays count as where he is (agenda.counts, 1 December 2026)."""
+    try:
+        import agenda
+        return agenda.counts(e)
+    except Exception:
+        return True
+
+
 def _out_event(e: dict) -> bool:
-    if e.get("all_day") or e.get("free") or _is_sleep(e):
+    if e.get("all_day") or e.get("free") or _is_sleep(e) or not _counts(e):
         return False
     title = (e.get("title") or "").lower()
     if any(re.search(rf"\b{re.escape(w)}\b", title) for w in HOME_WORDS):

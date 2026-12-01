@@ -144,6 +144,7 @@ WAYS_IN = {
     "hq/calendar.json": f"python3 \"{HQ_ROUTINE / 'pings.py'}\", and the calendar connector for the calendar itself",
     "hq/calendar-todo.json": f"python3 \"{_APP / 'todo.py'}\" (plan, unplan)",
     "hq/calendar-marks.json": "the page's own marks",
+    "hq/birthdays.json": f"python3 \"{_APP / 'birthdays.py'}\" done \"NAME\" \"what he did\"",
     "hq/mistakes.jsonl": "nothing from a call: it's kept as it is",
     "hq/trail.jsonl": "nothing from a call: it's kept as it is",
     "hq/features.json": f"python3 \"{_APP / 'features.py'}\" on|off NAME",
@@ -798,6 +799,16 @@ class Policy:
             if len(args) == 1 or (args[1] == "week" and len(args) <= 3):
                 return Decision(ALLOW, "the week's ticks and X in his calendar")
             return Decision(DENY, "from a call, the planning script only reads a week (week, or week with a date)")
+        # 1 December 2026: another calendar in HQ's copy, by its name, read only (when he asks for it by name).
+        if prog in ("python3", "python") and args and self.hq_app_script(args[0], "agenda.py"):
+            if len(args) == 1 or (args[1] == "calendar" and 3 <= len(args) <= 4) or (len(args) == 2 and args[1] == "status"):
+                return Decision(ALLOW, "his calendar as HQ last read it")
+            return Decision(DENY, "from a call, the calendar script only reads: calendar \"NAME\" [DAYS], or status")
+        # A birthday that stays open until he's done something: read them, and let one go on his word.
+        if prog in ("python3", "python") and args and self.hq_app_script(args[0], "birthdays.py"):
+            if len(args) == 1 or (len(args) == 2 and args[1] in ("list", "json")) or (args[1] == "done" and 3 <= len(args) <= 4):
+                return Decision(ALLOW, "the birthdays still open")
+            return Decision(DENY, "the birthdays script takes list, json, or done \"NAME\" \"what he did\"")
         # H146: his notes on the appointments, read only (the page adds and clears them).
         if prog in ("python3", "python") and args and self.hq_app_script(args[0], "appt_notes.py"):
             if len(args) == 1 or (len(args) == 2 and args[1] in ("list", "json")):

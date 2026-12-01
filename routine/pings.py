@@ -194,6 +194,15 @@ def _ts(iso: str) -> float:
 
 # -- 1 and 2: appointments ----------------------------------------------------------------------
 
+def _counts(e: dict) -> bool:
+    try:
+        sys.path.insert(0, str(ROOT / "app"))
+        import agenda
+        return agenda.counts(e)
+    except Exception:
+        return True
+
+
 def events() -> list[dict]:
     return [e for e in _read_json(calendar_file(), {}).get("events") or [] if isinstance(e, dict)]
 
@@ -1290,7 +1299,8 @@ def initiative_facts(now: float | None = None) -> str:
     d = dt.datetime.fromtimestamp(t)
     lines = [f"Now: {d:%A %d %B %Y, %H:%M}", "", "Your own notes (oldest first):"]
     lines += [f"- {i['when'][:16]} · {i['text']}" for i in her_notes()] or ["(none)"]
-    soon = [e for e in events() if not e.get("all_day") and t - 1800 <= _ts(e.get("start", "")) <= t + 36 * 3600]
+    soon = [e for e in events() if not e.get("all_day") and t - 1800 <= _ts(e.get("start", "")) <= t + 36 * 3600
+            and _counts(e)]  # only his own calendar and the birthdays (agenda.counts, 1 December 2026)
     lines += ["", "His calendar, the next day and a half:"]
     lines += [f"- {e['start'][:16].replace('T', ' ')} {e.get('title', '')}" for e in soon[:20]] or ["(nothing)"]
     i = read().get("initiative") or {}

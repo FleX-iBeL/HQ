@@ -11,6 +11,7 @@ and running work by itself), the agents running themselves, news and feedback st
 |---|---|---|
 | about_self.py | trimmed | an agent's facts about herself; reads his own lines from routine/hislines.py instead of sprint.py |
 | agenda.py, appt_notes.py, kinds.py, planning.py | whole | the calendar copy, notes on an appointment, the five kinds in colour, the done and didn't-happen marks |
+| birthdays.py | new | a birthday told like a very important mail until he says he's done something; its own command (list, done) |
 | agents.py | trimmed | the three agents; Moneypenny's character and craft rewritten so she prepares hand-overs instead of handing work to a team; no handbook |
 | backend.py | trimmed | the switches briefing, open_line, one_way_sync, handover; names it doesn't know stay in the file |
 | bot.py | trimmed | the call line; serves web/ at /, the status server under /status/; no news, feedback or cycles endpoints |

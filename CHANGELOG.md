@@ -4,6 +4,11 @@ What was added and changed in each version of HQ, newest first. The small grey v
 
 ## Coming next
 
+- Your agents only go by your own calendar now. What you're doing right now, the goodbye at the end of a call, today's calendar on a call, the briefing they start with, the weather and travel texts and the game's heads-up for a day out: all of it comes only from your own calendar and the birthdays. Your other calendars (someone else's, a course's, a template week, the public holidays) are still read, kept and shown in the app as before, with their switches, but they don't count as what you're doing. Want something from another calendar to count? Copy it into your own.
+- Ask for another calendar by name ("what's on the course calendar this week?") and your agent still reads it for you, on a call or in a text.
+- Planning your week still finds the time boxes in your template week: they stay boxes to plan into, never what you're doing.
+- A birthday is told like a very important mail. On the day itself (no heads-up the day before) Donna texts you once, and every call names it at the start until you say you congratulated them or did something; then it's let go. Not answered yet, it stays on the next days too. One per person per birthday.
+
 ## 1.3.0 · 30 November 2026
 
 - You can talk instead of typing in every chat. Tap the microphone next to Send, talk, and tap it again, or hold it while you talk and let go. What you said lands in the box after anything you already typed, and nothing goes until you press Send, so you can fix a word first. It uses the same speech recognition as your calls.

@@ -667,6 +667,8 @@ PLAIN = {
     "mail": ["Heads up, this just came in: {facts}",
              "Just landed in your mail: {facts}",
              "One for you: {facts}"],
+    "birthday": ["It's a birthday today: {facts}",
+                 "Birthday today: {facts}. Maybe send a message?"],
     "down": ["Something's acting up on my end with {what}. I'm on it.",
              "Small hiccup with {what}, I'm looking at it.",
              "{What} is being a bit stubborn. On it, I'll tell you when it's fine."],
@@ -794,6 +796,7 @@ found, with the day in passing; when nothing's there, say so plainly.
 
 {pings}
 {mailfast}
+{calcounts}
 {apptnotes}
 {todo}
 {games}
@@ -808,7 +811,7 @@ def _text_rules() -> str:
     import config as _config
     return (TEXT_RULES.replace("{user}", user()).replace("{HQ}", str(ROOT)).replace("{agent}", agent()["id"])
             .replace("{pings}", _config.PINGS_RULE).replace("{mailfast}", _config.MAIL_FAST_RULE + "\n" + _config.MAIL_TIDY_RULE)
-            .replace("{apptnotes}", _config.APPT_NOTES_RULE).replace("{todo}", _config.TODO_RULE).replace("{games}", _config.GAMES_RULE).replace("{travel}", _config.TRAVEL_RULE)
+            .replace("{calcounts}", _config.CALENDAR_COUNTS_RULE).replace("{apptnotes}", _config.APPT_NOTES_RULE).replace("{todo}", _config.TODO_RULE).replace("{games}", _config.GAMES_RULE).replace("{travel}", _config.TRAVEL_RULE)
             .replace("{onewriter}", _config.ONE_WRITER_RULE)
             .replace("{team}", _config.TEAM_RULE).replace("{extensions}", _extensions_rule())
             + _where_rule())
@@ -845,6 +848,9 @@ KINDS = {
             "a decision, end with the one question, plainly.",
     "mail": "An important mail just came in. A quick heads-up text: who it's from and what it wants from him, in "
             "a few plain words.",
+    "birthday": "Someone has a birthday today (the facts name who, from his calendar's birthdays). A quick heads-up text, "
+                "the way you'd tell him about an important mail: whose birthday it is, in a few warm plain words. It stays "
+                "open until he says he congratulated them or did something; don't say how it's kept.",
     "down": "Something at HQ is acting up and hasn't fixed itself. A quick, calm text that something's off and "
             "you're on it, in plain words (what it is in everyday terms, e.g. the call line); no technical "
             "details, no alarm.",
@@ -1444,6 +1450,17 @@ def watch(*, main: bool = True, incidents_data: list | None = None,
             shared["mail_started"] = True
             if not dry:
                 _write(folder() / "state.json", shared)
+    # A birthday today (1 December 2026): told like a new very important mail, once, on the main; named at every start
+    # until he says he's done something (birthdays.py, open_loops, the briefing).
+    if main:
+        try:
+            import birthdays as _bd
+            new, first_bd = _bd.update(now, write=not dry)
+            if not first_bd:
+                for b in new:
+                    out.append(("birthday", b["title"]))
+        except Exception as e:
+            print(f"birthdays: {e!r}", file=sys.stderr)
     # Incidents on this computer: down for a while (a takeover at once), and back again.
     if incidents_data is None:
         try:

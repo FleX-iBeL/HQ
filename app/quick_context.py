@@ -202,7 +202,7 @@ IDENTITY_FILES = {"day": ["rules.md"],
                   "build": ["rules.md"]}
 
 
-BRIEF_KEPT = ("Open commitments", "Very important mail", "Passed on to you")  # cut last: what he promised, what waits on him
+BRIEF_KEPT = ("Open commitments", "Very important mail", "Passed on to you", "Birthdays")  # cut last: what he promised, what waits on him
 
 
 def fit_brief(brief: str, room: int, context: str) -> str:
@@ -358,6 +358,14 @@ def build(folder: Path, today: datetime.date | None = None, context: str = "day"
     parts = head + [f"Contents of {folder / 'CLAUDE.md'} (project instructions):\n\n{body}"]
     for rel in pulled:
         parts.append(f"Contents of {folder / rel}:\n\n{file_text(rel)}")
+    if context != "build":  # 1 December 2026: an open birthday, next to the very important mail
+        try:
+            import birthdays
+            bd = birthdays.note(folder=folder)
+            if bd:
+                parts.append(bd)
+        except Exception:
+            pass
     if context == "build":
         extra = _planning(folder)
         if extra:

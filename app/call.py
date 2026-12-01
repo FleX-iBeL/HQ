@@ -403,7 +403,7 @@ class Call:
         if self.free or not config.sounds_like_calendar(words):
             return []
         try:
-            note = agenda.day_note(config.USER)
+            note = agenda.day_note(config.USER, words=words)  # another calendar only when his words name it
             return [note] if note else []
         except Exception as e:
             logger.warning(f"F165: today's calendar couldn't be read: {e!r}")

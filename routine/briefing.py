@@ -70,7 +70,12 @@ def calendar_part(now: dt.datetime, folder: Path | None = None) -> str:
         s = json.loads(p.read_text(encoding="utf8"))
     except (OSError, ValueError):
         return ""
-    events = s.get("events") or []
+    try:  # only his own calendar and the birthdays count (agenda.counts); another one only when he asks for it by name
+        import agenda
+        events = [e for e in s.get("events") or [] if isinstance(e, dict) and agenda.counts(e)]
+        rest = agenda.others(s.get("events") or [])
+    except Exception:
+        events, rest = [], []
     out = []
     for d, name in ((now.date(), "Today"), (now.date() + dt.timedelta(days=1), "Tomorrow")):
         lines = []
@@ -92,7 +97,18 @@ def calendar_part(now: dt.datetime, folder: Path | None = None) -> str:
         out.append(f"{name}, {d:%A %-d %B}:\n" + ("\n".join(lines) if lines else "- nothing in the calendar"))
     looked = s.get("looked")
     age = f" (the calendar as read {int((now.timestamp() - looked) // 60)} minutes ago)" if looked else ""
-    return "The calendar" + age + ":\n" + "\n\n".join(out)
+    more = (f"\n\nHis other calendars ({', '.join(rest)}) don't count as what he's doing: read one only when he asks for it "
+            f"by name (python3 \"{HERE.parent / 'app' / 'agenda.py'}\" calendar \"NAME\" [DAYS])." if rest else "")
+    return "The calendar, his own and the birthdays" + age + ":\n" + "\n\n".join(out) + more
+
+
+def birthdays_part(now: dt.datetime, folder: Path | None = None) -> str:
+    """A birthday today, and one from before he hasn't answered yet: named at the start like the very important mail."""
+    try:
+        import birthdays
+        return birthdays.note(now.timestamp(), folder)
+    except Exception:
+        return ""
 
 
 def mail_part(folder: Path | None = None) -> str:
@@ -281,7 +297,7 @@ def build(context: str = "day", now: dt.datetime | None = None, folder: Path | N
         parts.append(planning_part(folder))
         parts.append(maintain_part())
     else:
-        parts += [calendar_part(now, folder), mail_part(folder), commitments_part(now, folder), todo_part(folder, short=context == "coach"),
+        parts += [calendar_part(now, folder), birthdays_part(now, folder), mail_part(folder),commitments_part(now, folder), todo_part(folder, short=context == "coach"),
                   nudges_part(), games_part()]
         if context == "coach":
             parts.append(map_part(folder))

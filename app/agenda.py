@@ -24,6 +24,10 @@ Off: HQ_CALENDAR=0. Tests: HQ_CALENDAR_FAKE=<a file with the stream lines a run 
     python3 app/agenda.py               the saved days, as the page gets them (JSON)
     python3 app/agenda.py look          read the calendar now (a Claude run, a few cents of usage)
     python3 app/agenda.py status        when it last looked, whether a look is due
+    python3 app/agenda.py calendar NAME [DAYS]   one calendar by its name, from today (default 7 days), read only
+
+Only the user's own calendar and the birthdays count as what they're doing (counts(), 1 December 2026); the other
+calendars are read and kept the same, and an agent reads one only when asked for it by name.
 
 H157: each calendar's colour, as in Google. The connector's own colour (backgroundColor) when it gives one; else the
 workspace's HQ/calendar-colours.json (HQ_CALENDAR_COLOURS): a calendar's name as HQ shows it (Main for the main one,
@@ -128,6 +132,37 @@ def colour(name: str, cal_id: str = "", given: str = "", own: dict | None = None
 def view_of(e: dict) -> str:
     """H157: the calendar an appointment shows under: Birthdays for a birthday, else its own calendar."""
     return BIRTHDAYS if str(e.get("type") or "").upper() == "BIRTHDAY" else str(e.get("calendar") or "Main")
+
+
+# Only the user's own calendar and the birthdays count as what they're doing (1 December 2026). Every other calendar
+# (someone else's, a course's, a template week, the public holidays) is still read, kept, synced and shown on the page,
+# but what an agent is told without asking (what he's doing right now, today's calendar, the briefing, the texts about
+# going out and travel) comes only from these. Fixed: the page's on/off switches don't change it. What should count
+# from another calendar, the user copies into their own. "Mine" is the same own calendar when it was read as "primary".
+OWN = ("Main", "Mine")
+
+
+def counts(e: dict) -> bool:
+    """True for an appointment in the user's own calendar or a birthday: the one place that decides it."""
+    return view_of(e) in OWN or view_of(e) == BIRTHDAYS
+
+
+def others(events: list[dict] | None = None) -> list[str]:
+    """The names of the calendars that don't count, as HQ's copy has them (read only when asked for by name)."""
+    s = _read() if events is None else {"events": events}
+    names = [str(c.get("name")) for c in s.get("calendars") or [] if isinstance(c, dict) and c.get("name")]
+    names += [view_of(e) for e in s.get("events") or [] if isinstance(e, dict)]
+    out = []
+    for n in names:
+        if n and n not in OWN and n != BIRTHDAYS and n not in out:
+            out.append(n)
+    return out
+
+
+def named_in(words: str, events: list[dict] | None = None) -> list[str]:
+    """The calendars that don't count whose name is in these words ("what's on the Course calendar this week")."""
+    low = " ".join(str(words or "").lower().split())
+    return [n for n in others(events) if n.strip() and re.search(rf"(?<!\w){re.escape(n.lower())}(?!\w)", low)]
 
 
 def calendars(s: dict, events: list[dict], own: dict | None = None) -> list[dict]:
@@ -587,9 +622,9 @@ SOON = 90 * 60  # an appointment starting within this counts as what he's doing 
 
 def right_now(now: float | None = None, soon: int = SOON) -> dict | None:
     """The timed appointment happening now, else the first one starting within `soon` seconds; None without one.
-    Whole days don't count: they say little about what he's doing this moment."""
+    Whole days don't count: they say little about what he's doing this moment. Only his own calendar (counts())."""
     t = now or time.time()
-    events = [e for e in _read().get("events") or [] if not e.get("all_day") and e.get("start")]
+    events = [e for e in _read().get("events") or [] if not e.get("all_day") and e.get("start") and counts(e)]
     on, next_ = [], []
     for e in events:
         a = _sort_key(e["start"])
@@ -619,18 +654,9 @@ def goodbye_note(user: str = "the user", now: float | None = None) -> str:
             "in your goodbye on something that's up on his to-do list now, from what you already know of it.]")
 
 
-def day_note(user: str = "the user", now: float | None = None) -> str:
-    """F165: what the call's Claude gets on a turn that asks about his calendar: today's appointments from HQ's copy, so it
-    answers from them, with no tool to find or read the file (on 6 November 2026 a call couldn't find it, or asked to run a
-    script for it, instead of naming today's appointment). "" when HQ has never read his calendar."""
-    t = now or time.time()
-    s = _read()
-    if not s.get("looked") and not s.get("events"):
-        return ""
-    d = datetime.fromtimestamp(t)
-    today = d.strftime("%Y-%m-%d")
+def _today_rows(events: list[dict], today: str) -> list[str]:
     rows = []
-    for e in sorted(read(t).get("events") or [], key=_order):
+    for e in sorted(events, key=_order):
         start, end = e.get("start") or "", e.get("end") or ""
         if e.get("all_day"):
             if not (start[:10] <= today and (end[:10] > today if end else start[:10] == today)):
@@ -642,12 +668,70 @@ def day_note(user: str = "the user", now: float | None = None) -> str:
             continue
         title = re.sub(r"\s+", " ", e.get("title", "")).strip()
         rows.append(f"{when}: {title}" + (f", at {e['where']}" if e.get("where") else ""))
+    return rows
+
+
+def day_note(user: str = "the user", now: float | None = None, words: str = "") -> str:
+    """F165: what the call's Claude gets on a turn that asks about his calendar: today's appointments from HQ's copy, so it
+    answers from them, with no tool to find or read the file (on 6 November 2026 a call couldn't find it, or asked to run a
+    script for it, instead of naming today's appointment). "" when HQ has never read his calendar.
+    1 December 2026: only his own calendar and the birthdays (counts()); another calendar's today only when his words name
+    it, and how to read the others when he asks for one by name."""
+    t = now or time.time()
+    s = _read()
+    if not s.get("looked") and not s.get("events"):
+        return ""
+    d = datetime.fromtimestamp(t)
+    today = d.strftime("%Y-%m-%d")
+    events = read(t).get("events") or []
+    rows = _today_rows([e for e in events if counts(e)], today)
+    asked = named_in(words, s.get("events") or [])
+    extra = "".join(f" He named the calendar {n}: today it holds: "
+                    + ("; ".join(_today_rows([e for e in events if view_of(e) == n], today)) or "nothing") + "."
+                    for n in asked)
+    rest = [n for n in others() if n not in asked]
+    more = (f" His other calendars ({', '.join(rest)}) are in the same copy but don't count as what he's doing: read one "
+            f"only when he asks for it by name, with python3 \"{HERE / 'agenda.py'}\" calendar \"NAME\" [DAYS]."
+            if rest else "")
     looked = f", read from Google at {datetime.fromtimestamp(s['looked']):%H:%M}" if s.get("looked") else ""
     # job 9211: the session works in a scratch folder, so a look for "HQ/calendar.json" itself missed it or asked for a yes
     return (f"[Call system: HQ's own copy of {user}'s calendar (the file HQ/calendar.json in his folder{looked}) was just read "
-            f"for you. Today, {d:%A} {d.day} {d:%B}, it holds: " + ("; ".join(rows) if rows else "nothing")
-            + ". That is the whole of today in that file: when he asks what's on his calendar today, answer from this in your "
-            "reply right away. Don't open, search for or ask about the file, and use no tool for it.]")
+            f"for you. Today, {d:%A} {d.day} {d:%B}, his own calendar and the birthdays hold: "
+            + ("; ".join(rows) if rows else "nothing")
+            + ". That is the whole of his day: when he asks what's on his calendar today, answer from this in your "
+            "reply right away. Don't open, search for or ask about the file, and use no tool for it." + extra + more + "]")
+
+
+def calendar_text(name: str, days: int = 7, now: float | None = None) -> str:
+    """One calendar from HQ's copy by its name (or a few letters of it), from today for DAYS days: what an agent reads when
+    the user asks about a calendar that isn't his own ("what's on the Course calendar this week")."""
+    t = now or time.time()
+    s = _read()
+    events = s.get("events") or []
+    names = list(dict.fromkeys([view_of(e) for e in events] + [str(c.get("name")) for c in s.get("calendars") or []
+                                                                if isinstance(c, dict) and c.get("name")]))
+    low = " ".join(str(name or "").lower().split())
+    pick = [n for n in names if n.lower() == low] or [n for n in names if low and low in n.lower()]
+    if len(pick) != 1:
+        return (f"No calendar called {name!r} in HQ's copy. " if not pick else f"More than one calendar fits {name!r}. ") + \
+            "The calendars: " + (", ".join(names) or "none")
+    n = pick[0]
+    d0 = datetime.fromtimestamp(t).replace(hour=0, minute=0, second=0, microsecond=0)
+    d1 = d0 + timedelta(days=max(1, int(days)))
+    rows = []
+    for e in sorted(events, key=_order):
+        if view_of(e) != n:
+            continue
+        a = _sort_key(e.get("start") or "") if not e.get("all_day") else \
+            datetime.fromisoformat((e.get("start") or "1970-01-01")[:10]).timestamp()
+        if d0.timestamp() <= a < d1.timestamp() or (e.get("all_day") and not _over(e, d0.strftime("%Y-%m-%d"), t)
+                                                    and a < d1.timestamp()):
+            rows.append(f"- {re.sub(chr(10), ' ', e.get('title', ''))} ({when_words(e)})"
+                        + (f", at {e['where']}" if e.get("where") else ""))
+    head = f"The calendar {n}, from today for {max(1, int(days))} days (HQ's copy" + (
+        f", read from Google at {datetime.fromtimestamp(s['looked']):%H:%M})" if s.get("looked") else ")")
+    note = "" if n in OWN or n == BIRTHDAYS else " It isn't his own calendar: it doesn't count as what he's doing."
+    return head + ":" + note + "\n" + ("\n".join(rows) if rows else "- nothing")
 
 
 def call_note(e: dict, user: str = "the user") -> str:
@@ -678,6 +762,12 @@ if __name__ == "__main__":
         s = look()
         print(time.strftime("%Y-%m-%d %H:%M:%S"), "calendar:",
               f"failed: {s['error']}" if s.get("error") else f"{len(s.get('events') or [])} appointments")
+    elif cmd == "calendar" and len(args) >= 2:  # another calendar by its name, read only, when he asks for it
+        try:
+            n_days = int(args[2]) if len(args) > 2 else 7
+        except ValueError:
+            n_days = 7
+        print(calendar_text(args[1], n_days))
     elif cmd == "changed":  # F58: the backup's mark that something wrote in the calendar, written by the main
         print("read again" if changed(" ".join(args[1:])[:80] or "a write on the other computer") else "marked")
     elif cmd == "status":
