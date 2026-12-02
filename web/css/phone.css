@@ -24,3 +24,9 @@ a:hover{color:var(--hq-ink)}
 .tbox{display:flex;align-items:center;gap:8px;padding:5px 5px 5px 16px;border-radius:28px;background:var(--hq-card);box-shadow:0 0 0 1px var(--hq-hair) inset}
 .tbox input{flex-grow:1;min-width:0;border:none;outline:none;background:transparent;font:400 15px Inter,sans-serif;color:var(--hq-ink)}
 [style*="overflow-y: auto"] > *, .pad > * { flex-shrink: 0 }
+
+/* The moving line on a usage bar: where an even pace would be now. Taller than the bar and ringed in the card's colour,
+   so it shows over the filled part too; the theme's text colour, light and dark. */
+.barwrap{position:relative;display:block}
+.barwrap>.bar{display:block}
+.barmark{position:absolute;top:-4px;width:2px;height:14px;margin-left:-1px;border-radius:1px;background:var(--hq-ink);box-shadow:0 0 0 1px var(--hq-card);pointer-events:none}

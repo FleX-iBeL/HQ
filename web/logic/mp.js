@@ -222,6 +222,24 @@ function health(r) {
 }
 
 // The two bars: the 5-hour limit (when the reading carries one) and the weekly limit.
+// The moving line on a usage bar: how much of the limit's own window has gone by, in percent. 0 right after a reset,
+// 100 at the next one, a step every minute from the clock, so it moves also when the reading is old. Nothing is held
+// by it: it only shows where an even pace would be now. The 5-hour window is 5 hours, a weekly one 7 days. A weekly
+// limit resets at the same moment every week, so a reset time that has passed is rolled on by whole weeks; a 5-hour
+// window only starts with the first use after its reset, so a passed one gives no line (null) until it's read again.
+const WINDOW = { five: 5 * 3600e3, week: 7 * 86400e3 };
+export function linePassed(resetsAt, kind, now = Date.now()) {
+  const win = WINDOW[kind];
+  let reset = resetsAt ? new Date(resetsAt).getTime() : NaN;
+  if (!win || Number.isNaN(reset)) return null;
+  if (reset <= now) {
+    if (kind !== 'week') return null;
+    reset += (Math.floor((now - reset) / win) + 1) * win;
+  }
+  const gone = Math.floor((now - (reset - win)) / 60000) * 60000; // the whole minutes of the window gone by
+  return Math.min(100, Math.max(0, Math.round((1000 * gone) / win) / 10));
+}
+
 function usage(u) {
   if (!u) return { bars: [], read: 'No reading yet', stale: false, has: false, op: 1 };
   const age = Date.now() - new Date(u.checkedAt).getTime();
@@ -233,14 +251,15 @@ function usage(u) {
   const big = limits.find((l) => /^weekly/i.test(l.label) && l !== week);
   const bigName = big ? 'Weekly · ' + (String(big.label).replace(/^weekly\s*[·:-]?\s*/i, '') || 'the biggest model') : '';
   const bars = [];
-  for (const [l, name] of [[five, '5-hour'], [week, 'Weekly'], [big, bigName]]) {
+  for (const [l, name, kind] of [[five, '5-hour', 'five'], [week, 'Weekly', 'week'], [big, bigName, 'week']]) {
     if (!l) continue;
+    const mark = linePassed(l.resetsAt, kind);
     const reset = l.resetsAt && new Date(l.resetsAt).getTime() <= Date.now();
     const kept = l.kept || !u.readable;
     const pct = kept && reset ? 0 : Math.round(l.percent);
     bars.push({ key: name, name, pct, w: Math.min(100, Math.max(0, pct)),
       line: pct + '%' + (l.resetsAt && !reset ? ' · ' + until(l.resetsAt) : reset ? ' · reset, no fresh reading since' : ''),
-      c: kept ? '#94a3b8' : '#0f172a', op: kept ? 0.55 : 1 });
+      c: kept ? '#94a3b8' : '#0f172a', op: kept ? 0.55 : 1, mark: mark == null ? 0 : mark, hasMark: mark != null });
   }
   const read = 'Read ' + ago(age) + (u.by ? ' by ' + u.by : '') + (u.from ? ', on ' + u.from : '') + (u.readable ? '' : '. The last reading failed: these are the last known numbers');
   return { bars, read, stale, has: true, op: stale ? 0.5 : 1, now: five && !five.kept ? Math.round(five.percent) : null, week: week ? Math.round(week.percent) : null };
@@ -438,7 +457,7 @@ function demoModel(st, D) {
     health: { rows: D.routines.map((r) => ({ n: r.n, l: r.l, dot: '#16a34a', key: r.n })), broken: [], hasBroken: false, ok: true, word: 'All working', laptop: 'Cool · battery 82% · keeps working with the lid closed', stats: '', hasLaptop: true, hasStats: false, noLog: false, forYou: [],
       incidents: [{ key: 'a', name: 'Mail check stopped', when: 'Monday · 12 min', why: 'The mail server timed out. It restarted itself and caught up.', c: '#0f172a' },
         { key: 'b', name: 'Calendar sync was slow', when: 'Last week · 40 min', why: 'Google answered slowly. Nothing was lost.', c: '#0f172a' }] },
-    usage: { bars: [{ key: '5', name: '5-hour', pct: 34, w: 34, line: '34% · resets 18:10', c: '#0f172a', op: 1 }, { key: 'w', name: 'Weekly', pct: 61, w: 61, line: '61% · resets Monday', c: '#0f172a', op: 1 }], read: '', stale: false, has: true, op: 1 },
+    usage: { bars: [{ key: '5', name: '5-hour', pct: 34, w: 34, line: '34% · resets 18:10', c: '#0f172a', op: 1, mark: 52, hasMark: true }, { key: 'w', name: 'Weekly', pct: 61, w: 61, line: '61% · resets Monday', c: '#0f172a', op: 1, mark: 43, hasMark: true }], read: '', stale: false, has: true, op: 1 },
     planning: D.planning.map((p) => ({ key: p.phase, phase: p.phase, items: p.items.map((i) => ({ key: i.t, t: i.t, s: i.s, c: i.c, bug: false })) })),
     handovers: D.handovers.map((h, i) => ({ key: h.name, name: h.name, meta: h.meta, mc: h.mc, i })),
     session: { title: 'Today, 10:00 to now', count: '2 of 3 done', rows: D.sessions.map((r) => Object.assign({ key: r.name }, r)), axis: ['10:00', '12:00', '14:20'], log: [], hasLog: false, has: true },

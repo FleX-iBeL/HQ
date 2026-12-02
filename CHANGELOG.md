@@ -4,6 +4,7 @@ What was added and changed in each version of HQ, newest first. The small grey v
 
 ## Coming next
 
+- The moving line is back on the usage bars. On Moneypenny's status screen each bar (5-hour, weekly, and the biggest model's own weekly one) has a thin line that shows how much of the time until its reset has gone by: at the start right after a reset, at the end when the next one comes, a step every minute. It holds nothing back; it only shows where an even pace would be now. It moves by the clock, so also when the reading itself is old; a weekly bar whose reset has passed carries on into the new week.
 - Your agents only go by your own calendar now. What you're doing right now, the goodbye at the end of a call, today's calendar on a call, the briefing they start with, the weather and travel texts and the game's heads-up for a day out: all of it comes only from your own calendar and the birthdays. Your other calendars (someone else's, a course's, a template week, the public holidays) are still read, kept and shown in the app as before, with their switches, but they don't count as what you're doing. Want something from another calendar to count? Copy it into your own.
 - Ask for another calendar by name ("what's on the course calendar this week?") and your agent still reads it for you, on a call or in a text.
 - Planning your week still finds the time boxes in your template week: they stay boxes to plan into, never what you're doing.

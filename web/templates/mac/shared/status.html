@@ -12,7 +12,7 @@
 <span class="muted" style="font-size: 12px; margin: 0 4px">{{ mpv.status.updated }}</span></sc-if>
 <h2 class="lab" style="margin: 0 4px">Usage</h2>
 <div class="card" style="padding: 16px 18px; display: flex; flex-direction: column; gap: 14px; opacity: {{ mpv.usage.op }}">
-<sc-for list="{{ mpv.usage.bars }}" as="u"><span class="col" key="{{ u.key }}" style="gap: 6px; opacity: {{ u.op }}"><span style="display: flex; justify-content: space-between; gap: 10px; font-size: 14px"><span style="font-weight: 600">{{ u.name }}</span><span class="muted">{{ u.line }}</span></span><span class="bar"><span style="display: block; width: {{ u.w }}%; height: 6px; background: {{ u.c }}"></span></span></span></sc-for>
+<sc-for list="{{ mpv.usage.bars }}" as="u"><span class="col" key="{{ u.key }}" style="gap: 6px; opacity: {{ u.op }}"><span style="display: flex; justify-content: space-between; gap: 10px; font-size: 14px"><span style="font-weight: 600">{{ u.name }}</span><span class="muted">{{ u.line }}</span></span><span class="barwrap"><span class="bar"><span style="display: block; width: {{ u.w }}%; height: 6px; background: {{ u.c }}"></span></span><sc-if value="{{ u.hasMark }}"><span class="barmark" style="left: {{ u.mark }}%"></span></sc-if></span></span></sc-for>
 <sc-if value="{{ mpv.noBars }}"><span class="muted" style="font-size: 14px">{{ mpv.usageWord }}</span></sc-if>
 <sc-if value="{{ mpv.hasRead }}"><span class="muted" style="font-size: 12px">{{ mpv.usage.read }}</span></sc-if>
 </div>
