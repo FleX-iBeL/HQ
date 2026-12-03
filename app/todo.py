@@ -25,8 +25,13 @@ column the other list doesn't have goes into its Notes), and writes one line in 
     python3 app/todo.py unplan "ITEM"           the link taken off
     python3 app/todo.py repeat "ITEM" "RULE"     H245: it comes back by itself when it's ticked off (RULE: off to stop)
     python3 app/todo.py time "ITEM" "VALUE"     the time it takes (45, 45 min, 1.5h, 1h30, 2 hours; off takes it off)
-    python3 app/todo.py plan "ITEM" --event ID --cal CAL --start ISO --end ISO [--title "…"]
-                                                planned in an appointment just made for it alone (the connector's id)
+    python3 app/todo.py plan "ITEM" --event ID --cal CAL --start ISO --end ISO [--title "…"] [--estimate | --own-time]
+                                                planned in an appointment just made for it alone (the connector's id);
+                                                --estimate: the appointment is its 30-minute estimate session;
+                                                --own-time: a main item's own time, the last appointment in its block
+    python3 app/todo.py add LIST "TEXT" --under "ITEM"   a sub-item under ITEM (on ITEM's list, whatever LIST says)
+    python3 app/todo.py under "ITEM" "PARENT"|top   an item (with what's under it) under another one; top: a main item again
+    python3 app/todo.py open "ITEM"             a ticked-off sub-item open again
 
 LIST is a list's number (0, 1, 2 …), a few words of its name, or matrix words: "important urgent", "important not
 urgent", "urgent", "neither", "wishlist", "groceries". ITEM is the item's id or a few words of it; more than one
@@ -73,6 +78,21 @@ The time an item takes: time ITEM VALUE writes "Time: 1 hour 30." in its Notes (
 with the item through a rename, a move, done, let go (kept after the why), a repeating item coming back, and undo. It's
 typed loosely (45, 45 min, 1.5h, 1h30, 2 hours) and kept in one plain form: under an hour "45 min", from an hour up
 "1 hour 30". time ITEM off takes it off. An open to-do item without one is marked not timed yet (untimed in read()).
+
+Sub-items (3 December 2026), in the user's words: "items can have sub-items with a lot of different fields. I want to
+have the same with our to-do list", "A main item can only be ticked off once everything under it is done. Subitem does
+move along with the main item in the matrix", "it should show the total of all the sub items, but also included the
+item itself can also have a time, and it should show just the total", and on the count: "let's say we have 4 main
+items, but there are 20 sub items. When you open the Eisenhower matrix, it should still say a total of 24 ... if one
+sub item in those 20 are done, it should show a total of 23, but the 4 main ones should stay open". A sub-item is a
+row like any other on its main item's list, with "Under: <its main item's name>." in its Notes, as deep as wanted;
+it's a full to-do item (time, deadline, notes, repeat, plan). done on a sub-item ticks it off where it is ("Ticked off:
+<when>." in its Notes): it stays under its main item and drops out of the list's count; open brings it back. A main
+item is only done once nothing under it is open, and then everything under it goes to the done list with it. move,
+let go and order take what's under an item along; a sub-item doesn't change lists on its own (let go does take it out).
+An item's one number is its own time plus everything still open under it. It can't be planned while something open
+under it has no time, unless that one's estimate session is planned. read() gives every row (`under`, `subs`, `ticked`,
+`total`, `sub_untimed`, `hold`) and each list's `open`: the count with the sub-items in it.
 
 Planning a week into the time boxes: blocks gives each block its kind (its colour, kinds.py), its length and how much
 of it is taken by to-do items' own appointments, by day with the day's all-day labels. An item planned into an
@@ -194,6 +214,7 @@ def parse(text: str) -> dict:
                                              "cells": cells[:len(cur["columns"])], "row": row})
                     j += 1
                 cur["table"] = (i, j)  # the header line, and the line after the last row
+                _tree(cur)
                 i = j
                 continue
         if section and section.startswith("details"):
@@ -213,6 +234,105 @@ def parse(text: str) -> dict:
 
 def _words(s: str) -> list[str]:
     return [w for w in re.findall(r"[\w']+", s.lower()) if len(w) >= 4]
+
+
+# ---- sub-items -------------------------------------------------------------------------------------------------
+# An item whose Notes say "Under: <the name of another item on the same list>." sits under that item, as deep as
+# wanted. It's a to-do item like any other (its own row, time, deadline, notes, plan); it moves with its main item
+# and is ticked off in place ("Ticked off: 2026-12-03 16:40." in its Notes) instead of going to the done list.
+
+_TICKED = re.compile(r"(?<![\w])Ticked off: (\d{4}-\d\d-\d\d(?: \d\d:\d\d)?)\.(?=\s|$)")
+_UNDER_AT = re.compile(r"(?<![\w])Under: ")
+OWN_TIME = " [own time]"  # the key of a main item's second link: the appointment for its own time, last in its block
+
+
+def _tidy(note: str) -> str:
+    return re.sub(r"\s{2,}", " ", note or "").strip()
+
+
+def _tree(lst: dict) -> None:
+    """Who sits under whom on one list: each item gets `up` (its main item, or None), `kids` (in the table's order)
+    and `ticked` (when it was ticked off under its main item, else "")."""
+    items = lst["items"]
+    for it in items:
+        it["up"], it["kids"] = None, []
+        note = _field(it["row"], "notes")
+        t = _TICKED.search(note)
+        it["ticked"] = t.group(1) if t else ""
+        m = _UNDER_AT.search(note)
+        if m:
+            rest = note[m.end():]
+            for other in items:  # the longest name that fits, so a name inside another name isn't taken for it
+                if other is not it and rest.startswith(other["title"] + ".") and (
+                        it["up"] is None or len(other["title"]) > len(it["up"]["title"])):
+                    it["up"] = other
+    for it in items:  # a ring (A under B under A) is cut where it closes
+        seen, x = {id(it)}, it["up"]
+        while x is not None:
+            if id(x) in seen:
+                it["up"] = None
+                break
+            seen.add(id(x))
+            x = x["up"]
+    for it in items:
+        if it["up"] is not None:
+            it["up"]["kids"].append(it)
+
+
+def _subtree(it: dict) -> list[dict]:
+    """The item and everything under it, depth first."""
+    out = [it]
+    for k in it["kids"]:
+        out += _subtree(k)
+    return out
+
+
+def _open_below(it: dict) -> list[dict]:
+    return [x for x in _subtree(it)[1:] if not x["ticked"]]
+
+
+def _root(it: dict) -> dict:
+    while it["up"] is not None:
+        it = it["up"]
+    return it
+
+
+def _depth(it: dict) -> int:
+    n = 0
+    while it["up"] is not None:
+        it, n = it["up"], n + 1
+    return n
+
+
+def _is_untimed(lst: dict, it: dict) -> bool:
+    """Not timed yet: an open to-do item without a time of its own and nothing open under it (with something open
+    under it, its time is theirs added up, plus its own when it has one)."""
+    return lst["kind"] in _TIME_KINDS and not it["ticked"] and not time_of(it["row"]) and not _open_below(it)
+
+
+def _total_minutes(it: dict) -> int:
+    """The one number a main item shows: its own time plus everything still open under it."""
+    if it["ticked"]:
+        return 0
+    return (time_of(it["row"]) or 0) + sum(time_of(x["row"]) or 0 for x in _open_below(it))
+
+
+def _left_words(it: dict, left: list[dict]) -> str:
+    names = "; ".join(x["title"] for x in left[:6]) + ("; …" if len(left) > 6 else "")
+    return (f"{it['title']} still has {len(left)} open under it ({names}). It can be ticked off once "
+            f"{'that is' if len(left) == 1 else 'those are'} done or let go.")
+
+
+def _hold(lst: dict, it: dict, plans) -> str:
+    """Why an item can't be planned yet ("" when it can): something open under it has no time and no estimate
+    session planned for it."""
+    wait = [x for x in _open_below(it) if _is_untimed(lst, x) and not plans(x["title"])]
+    if not wait:
+        return ""
+    names = "; ".join(x["title"] for x in wait[:6]) + ("; …" if len(wait) > 6 else "")
+    return (f"{it['title']} can't be planned yet: {len(wait)} under it {'has' if len(wait) == 1 else 'have'} no time "
+            f"and no estimate session planned ({names}). Give {'it' if len(wait) == 1 else 'each'} a time, or plan "
+            f"{'its' if len(wait) == 1 else 'their'} estimate session first.")
 
 
 def details_for(title: str, details: list[dict]) -> list[str]:
@@ -449,20 +569,36 @@ def read(p: Path | None = None, hide_moved: bool = True) -> dict:
     plans = _plans()
     for lst in doc["lists"]:
         items = []
+        todo_list = lst["kind"] in _TIME_KINDS
         for it in lst["items"]:
             r = it["row"]
+            below = _subtree(it)[1:]
+            left = [x for x in below if not x["ticked"]]
+            total = _total_minutes(it) if todo_list else 0
             items.append({"id": it["id"], "title": it["title"], "type": _field(r, "type"), "for": _field(r, "for"),
+                          # sub-items: who it's under, what's under it, and the one number it shows
+                          "under": it["up"]["id"] if it["up"] is not None else "",
+                          "under_title": it["up"]["title"] if it["up"] is not None else "",
+                          "depth": _depth(it), "ticked": it["ticked"], "subs": [k["id"] for k in it["kids"]],
+                          "sub_open": len(left), "sub_done": len(below) - len(left),
+                          "total_minutes": total, "total": time_words(total),
+                          "sub_untimed": sum(1 for x in left if _is_untimed(lst, x)) if todo_list else 0,
+                          "hold": _hold(lst, it, plans) if todo_list and left else "",
                           "deadline": _field(r, "deadline"), "status": _field(r, "status"),
                           "calendar": _field(r, "calendar"), "added": _field(r, "added"), "notes": _field(r, "notes"),
                           "at": _field(r, "at"), "often": _field(r, "often"),
                           "repeats": repeats_of(r),
                           "minutes": time_of(r), "time": time_words(time_of(r)),
-                          "untimed": lst["kind"] in _TIME_KINDS and not time_of(r),
+                          "untimed": _is_untimed(lst, it),
                           "fields": [[c, v] for c, v in r.items() if v and c != lst["columns"][0]],
                           "details": details_for(it["title"] + " " + " ".join(_RENAMED.findall(_field(r, "notes"))),
                                                  doc["details"]),
                           "planned": plans(it["title"]) if lst["kind"] not in ("done", "letgo", "grocoff") else None})
-        out.append({"key": lst["key"], "num": lst["num"], "name": lst["name"], "kind": lst["kind"], "items": items})
+        # open: what the list counts. On a to-do list every open item, the ones under another included (a ticked-off
+        # sub-item drops out); elsewhere the main items.
+        out.append({"key": lst["key"], "num": lst["num"], "name": lst["name"], "kind": lst["kind"], "items": items,
+                    "open": sum(1 for it in lst["items"] if not it["ticked"]) if todo_list
+                    else sum(1 for it in lst["items"] if it["up"] is None)})
     if hide_moved and _wish_moved():  # an old wishlist table still in the file: the app shows the new wishlist
         out = [l for l in out if l["kind"] != "wish"]
     if hide_moved and _groceries_moved():  # the same for old groceries tables: the groceries are in the lists
@@ -667,6 +803,60 @@ def _by(by: str) -> str:
     return f" ({by})" if by else ""
 
 
+def _move_cells(src: dict, dst: dict, it: dict, at_value: str, note: str, root: bool) -> list[str]:
+    """The row an item takes along to another list. `root` is the item that was asked for; what sits under it goes
+    with it, each with its own row, and the note (a why, a done note) is the root's alone."""
+    r = it["row"]
+    vals = {"title": it["title"]}
+    for name in _FIELDS:
+        v = _field(r, name)
+        if v:
+            vals[name] = v
+    if not (src["kind"] in ("groceries", "grocoff") and dst["kind"] in ("groceries", "grocoff")):
+        vals.pop("at", None)
+    extra = []
+    if dst["kind"] in ("done", "letgo"):
+        vals["at"] = (at_value if root else it["ticked"]) or _now().strftime("%Y-%m-%d %H:%M")
+        if note and root:
+            vals["notes"] = note if dst["kind"] == "letgo" else " ".join(x for x in (note, vals.get("notes", "")) if x)
+            if dst["kind"] == "letgo" and time_of(r):  # its time goes with it, also when the why takes the notes' place
+                vals["notes"] = f"{vals['notes']} Time: {time_words(time_of(r))}."
+        for k in ("type", "for", "deadline", "calendar", "added", "often"):
+            vals.pop(k, None)
+        vals.pop("status", None)
+    elif dst["kind"] == "grocoff":
+        vals["at"] = _now().strftime("%Y-%m-%d")
+    else:
+        if src["kind"] in ("done", "letgo"):
+            vals["status"] = "done" if it["ticked"] and not root else "open"
+        elif note and root:
+            vals["notes"] = " ".join(x for x in (vals.get("notes", ""), note) if x)
+    if root and it["up"] is not None:  # it leaves its main item: on its own from here, and the row says where it was
+        n = _TICKED.sub("", vals.get("notes", "").replace(f"Under: {it['up']['title']}.", ""))
+        vals["notes"] = _tidy(f"{n} Was under: {it['up']['title']}.")
+    # what the source row had in a column the target doesn't know goes into its notes, so nothing is lost
+    known = {c.lower() for c in dst["columns"]}
+    for col, v in r.items():
+        if col == src["columns"][0] or not v or col.lower() in known:
+            continue
+        if any(col.lower() == w or col.lower().startswith(w + " ") for name in _FIELDS for w in _FIELDS[name]
+               if name in vals):
+            continue
+        if dst["kind"] in ("done", "letgo") and col.lower().split(" ")[0] in ("status", "added", "in", "type", "deadline"):
+            continue
+        extra.append((col, v))
+    return _row_for(dst, vals, extra)
+
+
+def _open_cells(lst: dict, it: dict) -> list[str]:
+    """A ticked-off sub-item's row, open again."""
+    cells = list(it["cells"]) + [""] * (len(lst["columns"]) - len(it["cells"]))
+    k = _note_at(lst)
+    cells[k] = _tidy(_TICKED.sub("", cells[k]))
+    _set_cell(lst, cells, "status", "open")
+    return cells
+
+
 def _move(p: Path, want_item: str, to: dict | str, at_value: str = "", note: str = "", by: str = "",
           log_what: str = "") -> dict:
     with _lock:
@@ -679,55 +869,34 @@ def _move(p: Path, want_item: str, to: dict | str, at_value: str = "", note: str
         dst = next((x for x in doc["lists"] if x["key"] == dst["key"]), None) or find_list(doc, dst["key"])
         if dst["head"] == src["head"]:
             return {"ok": True, "said": f"{it['title']} is already on {_list_label(dst)}.", "id": it["id"]}
+        if it["up"] is not None and dst["kind"] != "letgo":
+            raise ValueError(f"{it['title']} is under {it['up']['title']} and moves along with it. Move "
+                             f"{it['up']['title']}, or take {it['title']} out from under it first.")
+        if dst["kind"] == "done" and src["kind"] not in ("done", "letgo") and _open_below(it):
+            raise ValueError(_left_words(it, _open_below(it)))
         r = it["row"]
-        vals = {"title": it["title"]}
-        for name in _FIELDS:
-            v = _field(r, name)
-            if v:
-                vals[name] = v
-        if not (src["kind"] in ("groceries", "grocoff") and dst["kind"] in ("groceries", "grocoff")):
-            vals.pop("at", None)
-        extra = []
-        if dst["kind"] in ("done", "letgo"):
-            vals["at"] = at_value or _now().strftime("%Y-%m-%d %H:%M")
-            if note:
-                vals["notes"] = note if dst["kind"] == "letgo" else " ".join(x for x in (note, vals.get("notes", "")) if x)
-                if dst["kind"] == "letgo" and time_of(r):  # its time goes with it, also when the why takes the notes' place
-                    vals["notes"] = f"{vals['notes']} Time: {time_words(time_of(r))}."
-            for k in ("type", "for", "deadline", "calendar", "added", "often"):
-                vals.pop(k, None)
-            vals.pop("status", None)
-        elif dst["kind"] == "grocoff":
-            vals["at"] = _now().strftime("%Y-%m-%d")
-        else:
-            if src["kind"] in ("done", "letgo"):
-                vals["status"] = "open"
-            elif note:
-                vals["notes"] = " ".join(x for x in (vals.get("notes", ""), note) if x)
-        # what the source row had in a column the target doesn't know goes into its notes, so nothing is lost
-        known = {c.lower() for c in dst["columns"]}
-        for col, v in r.items():
-            if col == src["columns"][0] or not v or col.lower() in known:
-                continue
-            if any(col.lower() == w or col.lower().startswith(w + " ") for name in _FIELDS for w in _FIELDS[name]
-                   if name in vals):
-                continue
-            if dst["kind"] in ("done", "letgo") and col.lower().split(" ")[0] in ("status", "added", "in", "type", "deadline"):
-                continue
-            extra.append((col, v))
-        cells = _row_for(dst, vals, extra)
-        lines = list(doc["lines"])
-        del lines[it["line"]]
-        end = dst["table"][1] - (1 if dst["table"][1] > it["line"] else 0)
-        lines.insert(end, _row_line(cells))
+        tree = _subtree(it)  # what sits under it goes with it
+        rows = [_row_line(_move_cells(src, dst, x, at_value, note, x is it)) for x in tree]
+        gone = sorted(x["line"] for x in tree)
+
+        def shift(n: int) -> int:  # a line's place once the moved rows are out
+            return n - sum(1 for g in gone if g < n)
+        lines = [l for k, l in enumerate(doc["lines"]) if k not in set(gone)]
+        end = shift(dst["table"][1])
+        lines[end:end] = rows
         stamp = _now().strftime("%Y-%m-%d %H:%M")
         what = log_what or f"moved to {_list_label(dst)}"
-        # H245: a repeating item ticked off comes back on its own list, at its place, with its next date.
+        if len(tree) > 1:
+            what += f", with the {len(tree) - 1} under it"
+        # H245: a repeating item ticked off comes back on its own list, at its place, with its next date (and what
+        # sat under it comes back with it, open again).
         again = None
         rule = repeats_of(r)
         if rule and dst["kind"] == "done" and src["kind"] not in ("done", "letgo"):
             nxt = next_date(rule, _base_date(_field(r, "deadline")))
-            lines.insert(it["line"] + (1 if end <= it["line"] else 0), _row_line(_again_cells(src, it, nxt)))
+            back = [_row_line(_again_cells(src, it, nxt))] + [_row_line(_open_cells(src, x)) for x in tree[1:]]
+            at = shift(it["line"]) + (len(rows) if end <= shift(it["line"]) else 0)
+            lines[at:at] = back
             again = nxt.isoformat()
         lines = _insert_log(lines, f"- {stamp}: {it['title']}: {what}{_by(by)}.")
         if again:
@@ -777,9 +946,44 @@ def split_items(text: str, kind: str) -> list[str]:
     return items
 
 
+def _add_under(parent: str, text: str, notes: str, deadline: str, type_: str, for_: str, by: str, p: Path) -> dict:
+    """One or more new items under PARENT (one per line), on PARENT's list, after what's already under it."""
+    titles = [re.sub(r"\s+", " ", t).strip() for t in split_items(text, "todo")]
+    titles = [t for t in titles if t]
+    if not titles:
+        raise ValueError("nothing to add")
+    with _lock:
+        before = p.read_text(encoding="utf8")
+        doc = parse(before)
+        dst, par = find_item(doc, parent)
+        if dst["kind"] not in _TIME_KINDS:
+            raise ValueError(f"{par['title']} is on {_list_label(dst)}: a sub-item only goes under an open to-do item.")
+        if par["ticked"]:
+            raise ValueError(f"{par['title']} is ticked off: open it again first.")
+        has = {name for name in _FIELDS for c in dst["columns"][1:]
+               if any(c.lower() == w or c.lower().startswith(w + " ") or c.lower().startswith(w + "(") for w in _FIELDS[name])}
+        rows = []
+        for title in titles:
+            vals = {"title": title, "notes": _tidy(f"{notes} Under: {par['title']}."), "deadline": deadline,
+                    "type": type_, "for": for_, "status": "open", "added": _now().strftime("%Y-%m-%d")}
+            vals = {k: v for k, v in vals.items() if v and (k in ("title", "notes", "deadline", "type", "for") or k in has)}
+            rows.append(_row_line(_row_for(dst, vals, [])))
+        at = max(x["line"] for x in _subtree(par)) + 1
+        lines = list(doc["lines"])
+        lines[at:at] = rows
+        stamp = _now().strftime("%Y-%m-%d %H:%M")
+        what = f"added {', '.join(titles)} under {par['title']}"
+        lines = _insert_log(lines, f"- {stamp}: {what} ({_list_label(dst)}){_by(by)}.")
+        _write(p, before, lines, what, by=by)
+    return {"ok": True, "said": f"Added {', '.join(titles)} under {par['title']}.", "list": dst["key"],
+            "count": len(rows)}
+
+
 def add(lst_want: str, title: str, notes: str = "", deadline: str = "", type_: str = "", for_: str = "",
-        by: str = "", p: Path | None = None) -> dict:
+        by: str = "", p: Path | None = None, under: str = "") -> dict:
     p = p or path()
+    if (under or "").strip():  # a sub-item: it goes on its main item's list, whatever list was said
+        return _add_under(under, title, notes, deadline, type_, for_, by, p)
     doc0 = parse(p.read_text(encoding="utf8"))
     if _for_groceries(doc0, lst_want):  # the groceries live with the lists (lists.py); an old table moves first
         import lists as _lists
@@ -936,6 +1140,12 @@ def untick(item: str, by: str = "", p: Path | None = None) -> dict:
 def done(item: str, note: str = "", by: str = "", p: Path | None = None) -> dict:
     p = p or path()
     doc = parse(p.read_text(encoding="utf8"))
+    try:
+        lst, it = find_item(doc, item)
+    except KeyError:
+        lst, it = None, None  # _move says what's wrong
+    if it is not None and it["up"] is not None and lst["kind"] in _TIME_KINDS:
+        return _tick_sub(p, item, note, by)  # a sub-item stays under its main item, ticked off
     dst = next((x for x in doc["lists"] if x["kind"] == "done"), None)
     if not dst:
         raise KeyError("There's no done list in the file.")
@@ -955,27 +1165,174 @@ def move(item: str, to: str, by: str = "", p: Path | None = None) -> dict:
     return _move(p or path(), item, to, by=by)
 
 
-def order(item: str, place: int, by: str = "", p: Path | None = None) -> dict:
-    """H231: the item to place N (1 is the top) in its own list; the row moves in the table, nothing else changes."""
+def _tick_sub(p: Path, want: str, note: str = "", by: str = "") -> dict:
+    """A sub-item done: it stays where it is, under its main item, ticked off (its Notes say when), and drops out of
+    the list's count. One that repeats isn't ticked off: it stays open with its next date."""
+    with _lock:
+        before = p.read_text(encoding="utf8")
+        doc = parse(before)
+        lst, it = find_item(doc, want)
+        up = it["up"]
+        if up is None or lst["kind"] not in _TIME_KINDS:
+            raise ValueError(f"{it['title']} isn't under another item.")
+        if it["ticked"]:
+            return {"ok": True, "said": f"{it['title']} is already ticked off under {up['title']}.", "id": it["id"],
+                    "list": lst["key"]}
+        if _open_below(it):
+            raise ValueError(_left_words(it, _open_below(it)))
+        stamp = _now().strftime("%Y-%m-%d %H:%M")
+        rule = repeats_of(it["row"])
+        k = _note_at(lst)
+        if rule:
+            nxt = next_date(rule, _base_date(_field(it["row"], "deadline")))
+            cells = _again_cells(lst, it, nxt)
+            what = f"done under {up['title']}; it repeats {rule}, so it stays open for {nxt.isoformat()}"
+        else:
+            cells = list(it["cells"]) + [""] * (len(lst["columns"]) - len(it["cells"]))
+            cells[k] = _tidy(" ".join(x for x in (cells[k], note, f"Ticked off: {stamp}.") if x))
+            _set_cell(lst, cells, "status", "done")
+            what = f"ticked off under {up['title']}"
+        lines = list(doc["lines"])
+        lines[it["line"]] = _row_line(cells)
+        lines = _insert_log(lines, f"- {stamp}: {it['title']}: {what} ({_list_label(lst)}){_by(by)}.")
+        cleared, records, unsure = [], [], []
+        if not rule and os.environ.get("HQ_TODO_SWEEP", "1") != "0":  # F43, as for an item that's done
+            try:
+                import loose_ends
+                cleared, records, unsure = loose_ends.sweep(it["title"], p)
+            except Exception:
+                cleared, records, unsure = [], [], []
+            for c in reversed(cleared):
+                lines = _insert_log(lines, f"- {stamp}: {it['title']}: cleared with it: {c}{_by(by)}.")
+        _write(p, before, lines, f"{it['title']}: {what}", records, by=by)
+    left = [x for x in _open_below(_root(it)) if x is not it] if not rule else _open_below(_root(it))
+    out = {"ok": True, "said": f"{it['title']}: {what}.", "id": it["id"], "list": lst["key"]}
+    if not rule:
+        root = _root(it)
+        out["said"] += (f" Nothing open is left under {root['title']}: it can be ticked off now." if not left
+                        else f" {len(left)} still open under {root['title']}.")
+    if cleared or unsure:
+        import loose_ends
+        out["said"] += " " + loose_ends.said(cleared, unsure)
+        out["cleared"], out["left"] = cleared, unsure
+    return out
+
+
+def reopen(item: str, by: str = "", p: Path | None = None) -> dict:
+    """A ticked-off sub-item open again (and any ticked-off item it sits under with it)."""
     p = p or path()
     with _lock:
         before = p.read_text(encoding="utf8")
         doc = parse(before)
         lst, it = find_item(doc, item)
-        items = lst["items"]
+        if lst["kind"] not in _TIME_KINDS or not it["ticked"]:
+            if lst["kind"] in ("done", "letgo"):
+                raise ValueError(f"{it['title']} is on {_list_label(lst)}: move it back to a list to open it again.")
+            return {"ok": True, "said": f"{it['title']} is open.", "id": it["id"], "list": lst["key"]}
+        chain, x = [it], it["up"]
+        while x is not None and x["ticked"]:
+            chain.append(x)
+            x = x["up"]
+        lines = list(doc["lines"])
+        for c in chain:
+            lines[c["line"]] = _row_line(_open_cells(lst, c))
+        stamp = _now().strftime("%Y-%m-%d %H:%M")
+        what = "open again" + (f" under {it['up']['title']}" if it["up"] is not None else "") + (
+            f" (and {', '.join(c['title'] for c in chain[1:])} with it)" if len(chain) > 1 else "")
+        lines = _insert_log(lines, f"- {stamp}: {it['title']}: {what} ({_list_label(lst)}){_by(by)}.")
+        _write(p, before, lines, f"{it['title']}: {what}", by=by)
+    return {"ok": True, "said": f"{it['title']}: {what}.", "id": it["id"], "list": lst["key"]}
+
+
+def under(item: str, parent: str, by: str = "", p: Path | None = None) -> dict:
+    """The item (with everything under it) made a sub-item of PARENT, on PARENT's list; or a main item again
+    (PARENT: top)."""
+    p = p or path()
+    top = (parent or "").strip().lower() in ("", "top", "main", "none", "off", "-", "nothing")
+    with _lock:
+        before = p.read_text(encoding="utf8")
+        doc = parse(before)
+        src, it = find_item(doc, item)
+        if src["kind"] not in _TIME_KINDS:
+            raise ValueError(f"{it['title']} is on {_list_label(src)}: only an open to-do item goes under another.")
+        tree = _subtree(it)
+        gone = sorted(x["line"] for x in tree)
+
+        def shift(n: int) -> int:
+            return n - sum(1 for g in gone if g < n)
+        if top:
+            if it["up"] is None:
+                return {"ok": True, "said": f"{it['title']} is already a main item.", "id": it["id"], "list": src["key"]}
+            if it["ticked"]:
+                raise ValueError(f"{it['title']} is ticked off under {it['up']['title']}: open it again first.")
+            dst, par = src, None
+            after = max(x["line"] for x in _subtree(_root(it)) if x not in tree or x is _root(it))
+            what = f"a main item again (was under {it['up']['title']})"
+        else:
+            dst, par = find_item(doc, parent)
+            if dst["kind"] not in _TIME_KINDS:
+                raise ValueError(f"{par['title']} is on {_list_label(dst)}: an item only goes under an open to-do item.")
+            if any(par is x for x in tree):
+                raise ValueError(f"{it['title']} can't go under itself or under something that's under it.")
+            if it["up"] is par:
+                return {"ok": True, "said": f"{it['title']} is already under {par['title']}.", "id": it["id"],
+                        "list": src["key"]}
+            if par["ticked"] and not it["ticked"]:
+                raise ValueError(f"{par['title']} is ticked off: open it again first.")
+            after = max(x["line"] for x in _subtree(par) if not any(x is y for y in tree))
+            what = f"under {par['title']}"
+        rows = []
+        for x in tree:
+            if dst is src:
+                cells = list(x["cells"]) + [""] * (len(src["columns"]) - len(x["cells"]))
+            else:  # onto its main item's list, every column kept (one the list doesn't have goes into its notes)
+                cells = _move_cells(src, dst, {**x, "up": None} if x is it else x, "", "", False)
+                if x["ticked"]:
+                    _set_cell(dst, cells, "status", "done")
+            if x is it:
+                k = _note_at(dst)
+                n = cells[k].replace(f"Under: {it['up']['title']}.", "") if it["up"] is not None else cells[k]
+                cells[k] = _tidy(f"{n} Under: {par['title']}." if par is not None else n)
+            rows.append(_row_line(cells))
+        lines = [l for k, l in enumerate(doc["lines"]) if k not in set(gone)]
+        at = shift(after) + (0 if after in gone else 1)
+        lines[at:at] = rows
+        stamp = _now().strftime("%Y-%m-%d %H:%M")
+        extra = f", with the {len(tree) - 1} under it" if len(tree) > 1 else ""
+        lines = _insert_log(lines, f"- {stamp}: {it['title']}: {what}{extra} ({_list_label(dst)}){_by(by)}.")
+        _write(p, before, lines, f"{it['title']}: {what}", by=by)
+        nid = next((x["id"] for l in parse("\n".join(lines))["lists"] if l["key"] == dst["key"]
+                    for x in l["items"] if x["title"] == it["title"]), it["id"])
+    return {"ok": True, "said": f"{it['title']}: {what}{extra}.", "id": nid, "list": dst["key"]}
+
+
+def order(item: str, place: int, by: str = "", p: Path | None = None) -> dict:
+    """H231: the item to place N (1 is the top) among its neighbours: the main items of its list, or, for a sub-item,
+    the other items under the same main item. Its rows move in the table (what's under it goes along), nothing else
+    changes."""
+    p = p or path()
+    with _lock:
+        before = p.read_text(encoding="utf8")
+        doc = parse(before)
+        lst, it = find_item(doc, item)
+        items = [x for x in lst["items"] if x["up"] is it["up"]]
         n = max(1, min(int(place), len(items)))
-        now = items.index(it) + 1
+        now = next(k for k, x in enumerate(items) if x is it) + 1
         if n == now:
             return {"ok": True, "said": f"{it['title']} is already at place {n}.", "id": it["id"], "list": lst["key"]}
-        lines = list(doc["lines"])
-        row = lines[it["line"]]
+        tree = _subtree(it)
+        gone = sorted(x["line"] for x in tree)
         rest = [x for x in items if x is not it]
-        # the line it goes before (or after the last one), counted before its own line is taken out
-        at = rest[n - 1]["line"] if n - 1 < len(rest) else rest[-1]["line"] + 1
-        del lines[it["line"]]
-        lines.insert(at - (1 if at > it["line"] else 0), row)
+        # the line it goes before (or after the last neighbour and what's under that one), counted before its own
+        # rows are taken out
+        at = rest[n - 1]["line"] if n - 1 < len(rest) else max(x["line"] for x in _subtree(rest[-1])) + 1
+        rows = [doc["lines"][g] for g in gone]
+        lines = [l for k, l in enumerate(doc["lines"]) if k not in set(gone)]
+        at -= sum(1 for g in gone if g < at)
+        lines[at:at] = rows
         stamp = _now().strftime("%Y-%m-%d %H:%M")
-        what = f"to place {n} of {len(items)} on {_list_label(lst)}"
+        where = f"under {it['up']['title']}" if it["up"] is not None else f"on {_list_label(lst)}"
+        what = f"to place {n} of {len(items)} {where}"
         lines = _insert_log(lines, f"- {stamp}: {it['title']}: {what}{_by(by)}.")
         _write(p, before, lines, f"{it['title']}: {what}", by=by)
     return {"ok": True, "said": f"{it['title']}: {what}.", "id": it["id"], "list": lst["key"]}
@@ -1007,13 +1364,19 @@ def rename(item: str, title: str, by: str = "", p: Path | None = None) -> dict:
                 cells[note_at] = " ".join(x for x in (cells[note_at], f"Renamed from: {old}.") if x)
         lines = list(doc["lines"])
         lines[it["line"]] = _row_line(cells)
+        for kid in it["kids"]:  # what sits under it says so by its name
+            kc = list(kid["cells"]) + [""] * (len(lst["columns"]) - len(kid["cells"]))
+            k = _note_at(lst)
+            kc[k] = kc[k].replace(f"Under: {old}.", f"Under: {new}.")
+            lines[kid["line"]] = _row_line(kc)
         stamp = _now().strftime("%Y-%m-%d %H:%M")
         lines = _insert_log(lines, f"- {stamp}: {old}: renamed to {new} ({_list_label(lst)}){_by(by)}.")
         links = _links()
         moved = None
-        if _norm(old) in links["links"]:  # H243: the link goes with the new name
-            moved = json.loads(json.dumps(links))
-            links["links"][_norm(new)] = {**links["links"].pop(_norm(old)), "item": new}
+        for tail in ("", OWN_TIME):  # H243: the link goes with the new name (and its own-time one)
+            if _norm(old) + tail in links["links"]:
+                moved = moved or json.loads(json.dumps(links))
+                links["links"][_norm(new) + tail] = {**links["links"].pop(_norm(old) + tail), "item": new}
         _write(p, before, lines, f"{old}: renamed to {new}", links_before=moved, links_after=links, by=by)
         if moved is not None:
             _save_links(links)
@@ -1516,8 +1879,15 @@ def blocks(days: int = 14, now: float | None = None) -> list[dict]:
         b = _block(e, t)
         kid = _kinds.kind_of(e.get("gcolor"), ks) if _kinds else ""
         a, z = _ts(e["start"]), _ts(e.get("end") or e["start"])
-        taken = sum(max(0.0, min(z, _ts(o["end"])) - max(a, _ts(o["start"]))) for o in own if o["start"] and o["end"])
+        # counted once where they overlap: a main item's block holds its sub-items' appointments
+        spans = sorted((max(a, _ts(o["start"])), min(z, _ts(o["end"]))) for o in own if o["start"] and o["end"])
+        taken, upto = 0.0, a
+        for x, y in spans:
+            if y > max(x, upto):
+                taken += y - max(x, upto)
+                upto = y
         b.update({"cal": e.get("cal", ""), "kind": kid, "kind_name": names.get(kid, ""),
+                  "color_id": str(e.get("gcolor") or "") if kid else "",
                   "minutes": _minutes(e["start"], e.get("end", "")), "taken": round(taken / 60)})
         out.append(b)
     out.sort(key=lambda b: _ts(b["start"]))
@@ -1558,8 +1928,13 @@ def _plans(now: float | None = None):
         b["id"] = key
         b["seen"] = e is not None  # False: not in the last read of the calendar, so its time as it was linked
         b["own"] = bool(ln.get("own"))  # an appointment made for this item alone, not a block several share
+        b["estimate"] = bool(ln.get("estimate"))  # a session to work out how long it takes, not the work itself
         if e is None and ln.get("own") and float(ln.get("ts") or 0) >= _looked():
             b["seen"] = None  # made after the last read of the calendar: not missing, just not read yet
+        o = links.get(_norm(title) + OWN_TIME)
+        if isinstance(o, dict):  # a main item's own time, the last appointment in its block
+            b["own_time"] = {"start": o.get("start", ""), "end": o.get("end", ""),
+                             "short": short_when(o.get("start", ""), t)}
         return b
     return one
 
@@ -1627,6 +2002,9 @@ def plan(item: str, block: str, by: str = "", p: Path | None = None) -> dict:
         lst, it = find_item(doc, item)
         if lst["kind"] in ("done", "letgo", "grocoff"):
             raise ValueError(f"{it['title']} is on {_list_label(lst)}, so there's nothing to plan.")
+        why = _hold(lst, it, _plans(t))
+        if why:
+            raise ValueError(why)
         e = _find_block(block, t)
         o = _is_own(e, _own_links(_events()[0]))
         if o and _norm(o["item"]) != _norm(it["title"]):
@@ -1652,7 +2030,7 @@ def plan(item: str, block: str, by: str = "", p: Path | None = None) -> dict:
 
 
 def plan_own(item: str, event: str, cal: str, start: str, end: str, title: str = "", by: str = "",
-             p: Path | None = None) -> dict:
+             p: Path | None = None, estimate: bool = False, own_time: bool = False) -> dict:
     """The item linked to an appointment made for it alone, just now, with the calendar connector: EVENT is the id
     the connector gave back, CAL the calendar it was made in, START and END its times as sent. HQ's saved copy of the
     calendar doesn't hold it yet, so the link keeps the times and the Google id; the next read of the calendar gives
@@ -1674,18 +2052,27 @@ def plan_own(item: str, event: str, cal: str, start: str, end: str, title: str =
         lst, it = find_item(doc, item)
         if lst["kind"] in ("done", "letgo", "grocoff"):
             raise ValueError(f"{it['title']} is on {_list_label(lst)}, so there's nothing to plan.")
+        if estimate and own_time:
+            raise ValueError("an estimate session, or the item's own time: one of the two")
+        if not estimate:  # the work itself: not while something under it has no time and no estimate session
+            why = _hold(lst, it, _plans())
+            if why:
+                raise ValueError(why)
         events = _events()[0]
         seen = next((x for x in events if x.get("gid") == event.strip()), None)
         links = _links()
         was = json.loads(json.dumps(links))
         e = {"title": (title or "").strip() or it["title"], "start": start, "end": end}
-        links["links"][_norm(it["title"])] = {
+        links["links"][_norm(it["title"]) + (OWN_TIME if own_time else "")] = {
             "item": it["title"], "block": (seen or {}).get("id") or agenda._event_id(cal, event.strip()),
             "gid": event.strip(), "cal": cal, "title": e["title"], "start": start, "end": end,
             "calendar": (seen or {}).get("calendar", ""), "own": True, "at": _now().strftime("%Y-%m-%d %H:%M"),
-            "ts": _now().timestamp()}
+            "ts": _now().timestamp()} | ({"estimate": True} if estimate else {}) | (
+                {"part": "own time"} if own_time else {})
         stamp = _now().strftime("%Y-%m-%d %H:%M")
-        what = f"planned in its own appointment ({agenda.when_words(e)})"
+        what = (f"its estimate session is planned ({agenda.when_words(e)})" if estimate
+                else f"its own time is planned ({agenda.when_words(e)})" if own_time
+                else f"planned in its own appointment ({agenda.when_words(e)})")
         lines = _insert_log(list(doc["lines"]), f"- {stamp}: {it['title']}: {what}{_by(by)}.")
         _write(p, before, lines, f"{it['title']}: {what}", links_before=was, links_after=links, by=by)
         _save_links(links)
@@ -1699,10 +2086,11 @@ def unplan(item: str, by: str = "", p: Path | None = None) -> dict:
         doc = parse(before)
         lst, it = find_item(doc, item)
         links = _links()
-        if _norm(it["title"]) not in links["links"]:
+        if _norm(it["title"]) not in links["links"] and _norm(it["title"]) + OWN_TIME not in links["links"]:
             return {"ok": True, "said": f"{it['title']} isn't planned in a block.", "id": it["id"], "list": lst["key"]}
         was = json.loads(json.dumps(links))
-        ln = links["links"].pop(_norm(it["title"]))
+        mine = links["links"].pop(_norm(it["title"]) + OWN_TIME, None)  # its own-time appointment goes with it
+        ln = links["links"].pop(_norm(it["title"]), None) or mine
         stamp = _now().strftime("%Y-%m-%d %H:%M")
         what = f"no longer planned in {ln.get('title') or 'its block'}" + (
             " (its own appointment stays in the calendar)" if ln.get("own") else "")
@@ -1726,7 +2114,8 @@ def blocks_text(days: int = 14) -> str:
             day = d
             out.append(f"{_say_date(d)}" + (f" (the day's label: {', '.join(labels[d])})" if labels.get(d) else ""))
         out.append(f"- {b['title']} ({agenda.when_words(b)}; {b['calendar'] or 'Main'}; "
-                   f"{b['kind_name'] or 'no kind'}; {b['minutes']} min, {b['taken']} taken by planned items) "
+                   f"{b['kind_name'] or 'no kind'}{', colorId ' + b['color_id'] if b.get('color_id') else ''}; "
+                   f"{b['minutes']} min, {b['taken']} taken by planned items) "
                    f"#{b['id']} cal {b['cal'] or '?'}")
     return "\n".join(out)
 
@@ -1764,6 +2153,11 @@ def call_note(it: dict, user: str = "the user") -> str:
         lines.append(f"In their own words: {d}")
     if it.get("planned"):
         lines.append(f"Planned in the calendar: {it['planned']['title']}, {it['planned']['short']}")
+    if it.get("under_title"):
+        lines.append(f"It sits under: {it['under_title']}")
+    if it.get("subs"):
+        lines.append(f"Under it: {it.get('sub_open', 0)} open, {it.get('sub_done', 0)} ticked off"
+                     + (f", in all {it['total']}" if it.get("total") else ""))
     return (
         f"{user} started this call by tapping an item on the to-do list in HQ, so this call is about it. The call "
         "system greets them by naming it; pick it up from their answer, without reading it all back, and help with "
@@ -1786,12 +2180,34 @@ def show(want: str, p: Path | None = None) -> str:
         out.append(f"- {c}: {v}")
     if it.get("repeats"):
         out.append(f"- repeats: {it['repeats']}")
+    if it.get("under_title"):
+        out.append(f"- under: {it['under_title']}" + (f" (ticked off {it['ticked']})" if it.get("ticked") else ""))
     if it.get("time"):
-        out.append(f"- time: {it['time']}")
+        out.append(f"- time: {it['time']}" + (" (its own)" if it.get("subs") else ""))
     elif it.get("untimed"):
         out.append("- time: not timed yet")
+    if it.get("subs"):
+        out.append(f"- under it: {it['sub_open']} open, {it['sub_done']} ticked off"
+                   + (f"; in all {it['total']}" if it.get("total") else "")
+                   + (f"; {it['sub_untimed']} not timed yet" if it.get("sub_untimed") else ""))
+        byid = {x["id"]: x for x in lst["items"]}
+
+        def walk(ids, pad):
+            for i in ids:
+                x = byid.get(i)
+                if not x:
+                    continue
+                out.append(f"{pad}- {x['title']}" + (" (ticked off)" if x["ticked"] else f" ({x['time']})" if x.get("time")
+                                                       else " (not timed yet)" if x.get("untimed") else "")
+                           + (f" (planned {x['planned']['short']})" if x.get("planned") and x["planned"].get("short") else "")
+                           + f" #{x['id']}")
+                walk(x["subs"], pad + "  ")
+        walk(it["subs"], "  ")
+    if it.get("hold"):
+        out.append(f"- {it['hold']}")
     if it.get("planned") and it["planned"].get("short"):
-        out.append(f"- planned: {it['planned']['short']}")
+        out.append(f"- planned: {it['planned']['short']}"
+                   + (" (its estimate session)" if it["planned"].get("estimate") else ""))
     for para in it.get("details") or []:
         out.append("")
         out.append(para)
@@ -1813,14 +2229,29 @@ def summary(p: Path | None = None) -> str:
                 f"{it['title']} #{it['id']}" for it in sorted(items, key=lambda x: x["title"].lower()))))
             continue
         if lst["kind"] in ("done", "letgo"):
-            out.append(f"{label}: {len(items)}" + (f", latest {items[0]['title']}" if items else ""))
+            out.append(f"{label}: {lst.get('open', len(items))}" + (f", latest {items[0]['title']}" if items else ""))
             continue
-        out.append(f"{label}: {len(items)}" + ("" if not items else ": " + "; ".join(
-            it["title"] + (f" [{it['deadline']}]" if it["deadline"] else "") + (f" ({it['status']})" if it["status"] and it["status"] != "open" else "")
-            + (f" (planned {it['planned']['short']}, {it['planned']['title']})" if it.get("planned") else "")
-            + (f" (repeats {it['repeats']})" if it.get("repeats") and lst["kind"] not in ("done", "letgo") else "")
-            + (f" ({it['time']})" if it.get("time") and lst["kind"] in _TIME_KINDS else " (not timed yet)" if it.get("untimed") else "")
-            + f" #{it['id']}" for it in items)))
+        byid = {x["id"]: x for x in items}
+
+        def one(it: dict) -> str:
+            # a main item's time is the one number: its own plus what's still open under it
+            t = it.get("total") if it.get("subs") else it.get("time")
+            w = (it["title"] + (f" [{it['deadline']}]" if it["deadline"] else "")
+                 + (" (ticked off)" if it.get("ticked") else f" ({it['status']})" if it["status"] and it["status"] != "open" else "")
+                 + (f" ({'estimate session ' if it['planned'].get('estimate') else ''}planned {it['planned']['short']}, "
+                    f"{it['planned']['title']})" if it.get("planned") else "")
+                 + (f" (repeats {it['repeats']})" if it.get("repeats") and lst["kind"] not in ("done", "letgo") else "")
+                 + ("" if it.get("ticked") else f" ({t}{' in all' if it.get('subs') else ''})" if t and lst["kind"] in _TIME_KINDS
+                    else " (not timed yet)" if it.get("untimed") else "")
+                 + (f" (can't be planned yet: {it['sub_untimed']} under it not timed)" if it.get("hold") else "")
+                 + f" #{it['id']}")
+            if it.get("subs"):
+                w += " {under it: " + "; ".join(one(byid[i]) for i in it["subs"] if i in byid) + "}"
+            return w
+        mains = [it for it in items if not it.get("under")]
+        n = lst.get("open", len(items))
+        out.append(f"{label}: {n}" + (f" ({len(mains)} main items)" if n != len(mains) else "")
+                   + ("" if not mains else ": " + "; ".join(one(it) for it in mains)))
     if not any(l["kind"] in ("groceries", "grocoff") for l in d["lists"]):  # they're in the lists now
         try:
             import lists as _lists
@@ -1845,7 +2276,7 @@ def main(argv: list[str]) -> int:
     args = list(argv)
     # H203: on the backup HQ, a change to the list goes to the main one, which writes it (role.WRITES), like the queue.
     if args and args[0] in ("add", "done", "letgo", "move", "tick", "untick", "order", "rename", "undo", "plan",
-                             "unplan", "repeat", "time") and not os.environ.get("HQ_ROLE_HERE"):
+                             "unplan", "repeat", "time", "under", "open") and not os.environ.get("HQ_ROLE_HERE"):
         sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "routine"))
         import role
         if role.is_backup():
@@ -1860,9 +2291,16 @@ def main(argv: list[str]) -> int:
         elif cmd == "show" and len(args) >= 2:
             print(show(" ".join(args[1:])))
         elif cmd == "add" and len(args) >= 3:
-            notes, deadline, type_, for_ = (_opt(args, "--notes"), _opt(args, "--deadline"), _opt(args, "--type"),
-                                            _opt(args, "--for"))
-            print(add(args[1], args[2], notes=notes, deadline=deadline, type_=type_, for_=for_, by=by)["said"])
+            notes, deadline, type_, for_, und = (_opt(args, "--notes"), _opt(args, "--deadline"), _opt(args, "--type"),
+                                                 _opt(args, "--for"), _opt(args, "--under"))
+            if len(args) < 3:
+                raise ValueError("what to add?")
+            print(add(args[1], args[2], notes=notes, deadline=deadline, type_=type_, for_=for_, by=by,
+                      under=und)["said"])
+        elif cmd == "under" and len(args) >= 3:
+            print(under(args[1], args[2], by=by)["said"])
+        elif cmd == "open" and len(args) >= 2:
+            print(reopen(args[1], by=by)["said"])
         elif cmd == "done" and len(args) >= 2:
             print(done(args[1], args[2] if len(args) > 2 else "", by=by)["said"])
         elif cmd == "letgo" and len(args) >= 2:
@@ -1884,9 +2322,11 @@ def main(argv: list[str]) -> int:
         elif cmd == "plan" and "--event" in args:
             ev, cal, a, z, ti = (_opt(args, "--event"), _opt(args, "--cal"), _opt(args, "--start"), _opt(args, "--end"),
                                  _opt(args, "--title"))
+            est, own = "--estimate" in args, "--own-time" in args
+            args = [x for x in args if x not in ("--estimate", "--own-time")]
             if len(args) < 2:
                 raise ValueError("which item?")
-            print(plan_own(args[1], ev, cal, a, z, ti, by=by)["said"])
+            print(plan_own(args[1], ev, cal, a, z, ti, by=by, estimate=est, own_time=own)["said"])
         elif cmd == "plan" and len(args) >= 3:
             print(plan(args[1], args[2], by=by)["said"])
         elif cmd == "unplan" and len(args) >= 2:

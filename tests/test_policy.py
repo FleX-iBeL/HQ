@@ -13,6 +13,9 @@ def may(cmd):
 
 A, D = policy.ALLOW, policy.DENY
 need(may(f'python3 "{APP}/todo.py" add 1 "Buy milk"') == A, "the to-do list's script runs without a yes")
+need(may(f'python3 "{APP}/todo.py" add 1 "Buy milk" --under "Do the shopping"') == A
+     and may(f'python3 "{APP}/todo.py" under "Buy milk" "Do the shopping"') == A
+     and may(f'python3 "{APP}/todo.py" open "Buy milk"') == A, "sub-items too: add under, under and open")
 need(may(f'python3 "{ROUTINE}/planning_board.py" --words') == A, "the planning board reads without a yes")
 need(may(f'python3 "{ROUTINE}/handovers.py"') == A, "the hand-overs read without a yes")
 need(may(f'python3 "{ROUTINE}/jobs.py" mail-fast "tonight"') == A, "the mail check more often for a while")

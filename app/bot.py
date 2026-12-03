@@ -906,6 +906,12 @@ if __name__ == "__main__":
                 args = ["order", ask["order"], str(ask["place"])]
             elif isinstance(ask.get("rename"), str) and isinstance(ask.get("title"), str):
                 args = ["rename", ask["rename"], ask["title"][:300]]
+            elif isinstance(ask.get("add"), str) and isinstance(ask.get("under"), str) and ask["under"]:
+                args = ["add", "-", ask["add"][:2000], "--under", ask["under"]]  # a sub-item, on its main item's list
+            elif isinstance(ask.get("under"), str) and isinstance(ask.get("parent"), str):
+                args = ["under", ask["under"], ask["parent"] or "top"]
+            elif isinstance(ask.get("open"), str):
+                args = ["open", ask["open"]]
             elif isinstance(ask.get("add"), str) and isinstance(ask.get("list"), str):
                 args = ["add", ask["list"], ask["add"][:2000]]
             elif isinstance(ask.get("plan"), str) and isinstance(ask.get("block"), str):
@@ -947,6 +953,12 @@ if __name__ == "__main__":
                 said = await asyncio.to_thread(_todo.order, ask["order"], ask["place"], by)
             elif isinstance(ask.get("rename"), str) and isinstance(ask.get("title"), str):
                 said = await asyncio.to_thread(_todo.rename, ask["rename"], ask["title"][:300], by)
+            elif isinstance(ask.get("add"), str) and isinstance(ask.get("under"), str) and ask["under"]:
+                said = await asyncio.to_thread(_todo.add, "-", ask["add"][:2000], "", "", "", "", by, None, ask["under"])
+            elif isinstance(ask.get("under"), str) and isinstance(ask.get("parent"), str):  # under another item, or top
+                said = await asyncio.to_thread(_todo.under, ask["under"], ask["parent"] or "top", by)
+            elif isinstance(ask.get("open"), str):  # a ticked-off sub-item open again
+                said = await asyncio.to_thread(_todo.reopen, ask["open"], by)
             elif isinstance(ask.get("add"), str) and isinstance(ask.get("list"), str):
                 said = await asyncio.to_thread(_todo.add, ask["list"], ask["add"][:2000], "", "", "", "", by)
             elif isinstance(ask.get("plan"), str) and isinstance(ask.get("block"), str):  # H243: by hand

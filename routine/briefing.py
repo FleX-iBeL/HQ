@@ -166,12 +166,14 @@ def todo_part(folder: Path | None = None, short: bool = False) -> str:
     for lst in d.get("lists", []):
         if lst["kind"] not in names:
             continue
-        items = lst.get("items") or []
+        items = [it for it in lst.get("items") or [] if not it.get("ticked")]  # a ticked-off sub-item is done
         if not items:
             continue
         lines = []
         for it in items:
             bits = []
+            if it.get("subs") and it.get("total"):
+                bits.append(f"{it['total']} in all")
             if it.get("deadline"):
                 bits.append(f"by {it['deadline']}")
             if it.get("status") and it["status"] not in ("open", ""):
@@ -180,7 +182,7 @@ def todo_part(folder: Path | None = None, short: bool = False) -> str:
                 bits.append("planned " + it["planned"]["short"])
             if it.get("for"):
                 bits.append("for " + it["for"])
-            lines.append(f"- {it['title']}" + (f" ({'; '.join(bits)})" if bits else ""))
+            lines.append(f"{'  ' * int(it.get('depth') or 0)}- {it['title']}" + (f" ({'; '.join(bits)})" if bits else ""))
             n += 1
         if short and lst["kind"] not in ("commit", "q1"):
             out.append(f"{names[lst['kind']]}: {len(items)}")

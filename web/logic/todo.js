@@ -14,9 +14,10 @@ export const LOADING_OK = true;
 export { demo };
 
 // tdList / tdItem: the real list key and item id that are open; tdErr: the first load failed;
-// tdAdd: what's typed in a list's add box.
+// tdAdd: what's typed in a list's add box. tdPath: the ids from the item that was opened down to the
+// sub-item that's open now (one per to-do item screen on the stack); tdSub: what's typed under an item.
 export const start = { item: null, itemDone: false, bought: {}, todoBox: 'Important, not urgent', listKind: 'box', todoFilter: 'all', planned: null, repeat: 'Doesn’t repeat',
-  tdList: null, tdItem: null, tdErr: false, tdAdd: '' };
+  tdList: null, tdItem: null, tdPath: [], tdErr: false, tdAdd: '', tdSub: '' };
 
 const FILTER_KEY = 'hq-todo-filter';
 const REPEATS = [['off', 'Doesn’t repeat'], ['every week', 'Every week'], ['every month', 'Every month'], ['every quarter', 'Every quarter'], ['every year', 'Every year']];
@@ -44,7 +45,7 @@ export async function load(app) {
 
 // The filter of a list (all, planned, not planned), remembered on this device as the old page does.
 function savedFilter() {
-  try { const v = localStorage.getItem(FILTER_KEY); return ['all', 'planned', 'open'].includes(v) ? v : 'all'; } catch (e) { return 'all'; }
+  try { const v = localStorage.getItem(FILTER_KEY); return ['all', 'planned', 'open', 'untimed'].includes(v) ? v : 'all'; } catch (e) { return 'all'; }
 }
 
 export const enter = {
@@ -84,23 +85,33 @@ function findItem(d, id) {
   return [null, null];
 }
 const without = (d, id) => { for (const l of listsOf(d)) l.items = l.items.filter((x) => x.id !== id); return d; };
+// Sub-items: a list's main items (the rows it shows), and what it counts (every open item, the ones
+// under another included; a ticked-off sub-item drops out).
+const mains = (l) => l.items.filter((x) => !x.under);
+const openOf = (l) => (typeof l.open === 'number' ? l.open : l.items.length);
 
 // A deadline date within the next week shows in red (as the old page does).
 function soon(dl) {
   const m = /(\d{4}-\d\d-\d\d)/.exec(dl || ''); if (!m) return false;
   return Date.parse(m[1] + 'T23:59:00') - Date.now() < 7 * 864e5;
 }
-const planWords = (pl) => (pl ? 'Planned ' + pl.short + (pl.past ? ' (gone by)' : '') : '');
+const planWords = (pl) => (pl ? (pl.estimate ? 'Estimate session ' : 'Planned ') + pl.short + (pl.past ? ' (gone by)' : '') : '');
 // A planned block that isn't in the last read of the calendar any more: said in red, as a deadline is.
 const blockGone = (pl) => !!pl && pl.seen === false;
 const GONE = 'its block isn’t in your calendar any more';
-function metaOf(it, closed, kind) {
+// up: say which item it sits under (a list that shows sub-items next to main items).
+function metaOf(it, closed, kind, up) {
   const at = it.at ? (kind === 'done' ? 'Done ' : kind === 'letgo' ? 'Let go ' : '') + it.at : '';
-  const p = [it.for ? 'For ' + it.for : '', it.deadline ? 'Deadline ' + it.deadline : '', it.status && it.status !== 'open' ? it.status : '',
+  const subs = (it.subs || []).length;
+  const p = [up && it.under_title ? 'Under ' + it.under_title : '', it.ticked ? 'Ticked off' : '',
+    subs ? (closed ? subs + ' under it' : it.sub_open + ' open under it' + (it.sub_done ? ', ' + it.sub_done + ' done' : '')) : '',
+    it.for ? 'For ' + it.for : '', it.deadline ? 'Deadline ' + it.deadline : '', !it.ticked && it.status && it.status !== 'open' ? it.status : '',
     it.calendar ? 'In the calendar: ' + it.calendar : '', at, it.often];
-  if (!closed && it.repeats) p.push('Repeats ' + it.repeats);
-  if (!closed && it.time) p.push(it.time); else if (!closed && it.untimed) p.push('Not timed yet');
-  if (!closed && it.planned) p.push(planWords(it.planned) + ' · ' + it.planned.title + (blockGone(it.planned) ? ', but ' + GONE : ''));
+  if (!closed && !it.ticked && it.repeats) p.push('Repeats ' + it.repeats);
+  if (closed || it.ticked) { /* no time on what's done */ }
+  else if (subs && it.sub_open) { if (it.total) p.push(it.total + ' in all'); if (it.sub_untimed) p.push(it.sub_untimed + ' under it not timed yet'); }
+  else if (it.time) p.push(it.time); else if (it.untimed) p.push('Not timed yet');
+  if (!closed && !it.ticked && it.planned) p.push(planWords(it.planned) + ' · ' + it.planned.title + (blockGone(it.planned) ? ', but ' + GONE : ''));
   return p.filter(Boolean).join(' · ');
 }
 function shortDate(s) {
@@ -252,22 +263,23 @@ function realVals(st, ctx, D) {
   const off = !!(D && D.off);
   const loading = !d && !off && !st.tdErr;
   const retry = () => { app.setState({ tdErr: false }); load(app).catch(() => {}); };
-  const openItem = (l, it) => () => app.go('todoItem', { tdItem: it.id, tdList: l.key });
+  const openItem = (l, it) => () => app.go('todoItem', { tdItem: it.id, tdList: l.key, tdPath: [it.id], tdSub: '' });
   const openList = (key) => () => app.go('todoList', { tdList: key, listKind: 'box', todoFilter: savedFilter() });
 
   // Overview: what's promised to others, the four boxes, the other lists' counts
   const commit = byKind(d, 'commit');
-  const cItems = commit.flatMap((l) => l.items);
+  const cItems = commit.flatMap((l) => mains(l));
   const boxes = QUADS.map((q) => {
-    const ls = byKind(d, q.kind), items = ls.flatMap((l) => l.items.map((it) => [l, it]));
+    // a box shows its main items; its number counts every open item, the ones under them included
+    const ls = byKind(d, q.kind), items = ls.flatMap((l) => mains(l).map((it) => [l, it]));
     return {
-      name: ls.length ? ls.map((l) => l.name).join(' + ') : q.name, count: items.length, cc: q.cc, shadow: q.shadow, op: q.op,
+      name: ls.length ? ls.map((l) => l.name).join(' + ') : q.name, count: ls.reduce((n, l) => n + openOf(l), 0), cc: q.cc, shadow: q.shadow, op: q.op,
       openAll: ls.length ? openList(ls[0].key) : () => {},
       more: items.length > 2 ? '+ ' + (items.length - 2) + ' more' : 'See the list',
       items: items.slice(0, 2).map(([l, it]) => ({ title: it.title, open: openItem(l, it) }))
     };
   });
-  const openCount = listsOf(d).filter((l) => OPEN_KINDS.includes(l.kind)).reduce((n, l) => n + l.items.length, 0);
+  const openCount = listsOf(d).filter((l) => OPEN_KINDS.includes(l.kind)).reduce((n, l) => n + openOf(l), 0);
   // the groceries are the lists area's: only whether any are open, for the empty state
   const groL = st.data && st.data.lists && Array.isArray(st.data.lists.lists) ? st.data.lists.lists.find((x) => x.key === 'groceries') : null;
   const doneL = byKind(d, 'done')[0] || null, letgoL = byKind(d, 'letgo')[0] || null;
@@ -279,21 +291,30 @@ function realVals(st, ctx, D) {
   const closed = !!l && (l.kind === 'done' || l.kind === 'letgo');
   const canFilter = !!l && !closed && l.kind !== 'groceries' && l.kind !== 'grocoff' && l.items.length > 0;
   const show = canFilter ? st.todoFilter : 'all';
-  const all = l ? l.items : [];
+  // The rows are the main items; what sits under one is on its own screen. "Not timed yet" is the one view
+  // that shows every item without a time, sub-items too, to go through before planning.
+  const all = l ? mains(l) : [];
+  const untimedAll = l && !closed ? l.items.filter((x) => x.untimed) : [];
   const nPl = all.filter((x) => x.planned).length;
-  const shown = all.filter((x) => show === 'all' || (show === 'planned' ? x.planned : !x.planned));
+  const shown = show === 'untimed' ? untimedAll : all.filter((x) => show === 'all' || (show === 'planned' ? x.planned : !x.planned));
   const sortable = !!l && !closed && l.kind !== 'grocoff' && all.length > 1 && show === 'all';
   const place = (it, n) => send(app, { order: it.id, place: n }, (x) => {
-    const ll = byKey(x, l.key); const i = ll ? ll.items.findIndex((y) => y.id === it.id) : -1;
-    if (i >= 0) { const [m] = ll.items.splice(i, 1); ll.items.splice(n - 1, 0, m); }
+    // the main item goes to its new place with everything under it (its rows follow it in the list)
+    const ll = byKey(x, l.key); if (!ll) return x;
+    const groups = [];
+    for (const y of ll.items) { if (!y.under || !groups.length) groups.push([y]); else groups[groups.length - 1].push(y); }
+    const i = groups.findIndex((g) => g[0].id === it.id);
+    if (i >= 0) { const [m] = groups.splice(i, 1); groups.splice(n - 1, 0, m); ll.items = groups.flat(); }
     return x;
   });
   const todoRows = shown.map((it, i) => ({
-    id: it.id, title: it.title, meta: metaOf(it, closed, l.kind),
+    id: it.id, title: it.title, meta: metaOf(it, closed, l.kind, show === 'untimed'),
     mc: !closed && (soon(it.deadline) || blockGone(it.planned)) ? '#b42318' : '#475569',
     open: openItem(l, it),
-    tick: () => send(app, l.kind === 'groceries' ? { tick: it.id } : { done: it.id }, (x) => without(x, it.id)),
-    back: () => app.setState({ tdItem: it.id, sheet: 'move' }),
+    // a main item with something open under it isn't taken off the list: HQ says what's still open; a sub-item
+    // is ticked off where it is
+    tick: () => send(app, l.kind === 'groceries' ? { tick: it.id } : { done: it.id }, (it.sub_open || it.under) ? null : (x) => without(x, it.id)),
+    back: () => app.setState({ tdItem: it.id, tdPath: [it.id], sheet: 'move' }),
     grip: (e) => startDrag(e, (from, to) => place(it, to + 1)),
     press: sortable ? (e) => pressRow(e, (from, to) => place(it, to + 1)) : null,
     gripKey: (e) => {
@@ -301,7 +322,7 @@ function realVals(st, ctx, D) {
       else if (e.key === 'ArrowDown' && i < shown.length - 1) { e.preventDefault(); place(it, i + 2); }
     }
   }));
-  const todoFilters = canFilter ? [['all', 'All', all.length], ['planned', 'Planned', nPl], ['open', 'Not planned', all.length - nPl]].map((f) => {
+  const todoFilters = canFilter ? [['all', 'All', openOf(l)], ['planned', 'Planned', nPl], ['open', 'Not planned', all.length - nPl], ['untimed', 'Not timed yet', untimedAll.length]].map((f) => {
     const on = show === f[0];
     return Object.assign({ name: f[1] + ' ' + f[2], on: on ? 'true' : 'false', pick: () => { try { localStorage.setItem(FILTER_KEY, f[0]); } catch (e) { /* only for now */ } app.setState({ todoFilter: f[0] }); } }, chip(on));
   }) : [];
@@ -309,7 +330,7 @@ function realVals(st, ctx, D) {
   if (!d) listNote = loading ? 'Getting your list…' : 'Your list didn’t load. Go back and try again.';
   else if (!l) listNote = 'This list isn’t there anymore.';
   else if (!all.length) listNote = 'Nothing here right now.';
-  else if (!shown.length) listNote = show === 'planned' ? 'Nothing here is planned in the calendar yet.' : 'Everything here is planned.';
+  else if (!shown.length) listNote = show === 'planned' ? 'Nothing here is planned in the calendar yet.' : show === 'untimed' ? 'Everything here has a time.' : 'Everything here is planned.';
   // The add box takes several at once, one per line: Enter adds, Shift+Enter starts a new line
   const addKey = (e) => {
     if (e.key !== 'Enter' || e.shiftKey || e.isComposing) return;
@@ -321,24 +342,35 @@ function realVals(st, ctx, D) {
   };
   const addInput = (e) => { const ta = e.target; ta.style.height = 'auto'; ta.style.height = Math.min(ta.scrollHeight, 140) + 'px'; app.quietState({ tdAdd: ta.value }, ta); };
 
-  // One item
-  const [il, it] = findItem(d, st.tdItem);
+  // One item. Stepping into a sub-item opens the same screen again, one deeper; back comes out one level.
+  const depth = st.stack.filter((x) => x === 'todoItem').length + (st.screen === 'todoItem' ? 1 : 0);
+  const tpath = Array.isArray(st.tdPath) && st.tdPath.includes(st.tdItem) ? st.tdPath : [];
+  const curId = tpath.length && depth > 0 && depth <= tpath.length ? tpath[depth - 1] : st.tdItem;
+  // the item that's open has a new id (a rename): the path follows
+  const setCur = (id) => app.setState((x) => {
+    const p0 = Array.isArray(x.tdPath) && x.tdPath.includes(x.tdItem) ? x.tdPath.slice() : [];
+    if (p0.length && depth > 0 && depth <= p0.length) { p0[depth - 1] = id; return { tdPath: p0, tdItem: depth === p0.length ? id : x.tdItem }; }
+    return { tdItem: id, tdPath: [id] };
+  });
+  const [il, it] = findItem(d, curId);
   const iClosed = !!il && (il.kind === 'done' || il.kind === 'letgo');
+  const iTicked = !!it && !!it.ticked;
   const iGro = !!il && (il.kind === 'groceries' || il.kind === 'grocoff');
   const item = it ? { box: il.name, title: it.title } : { box: '', title: '' };
   // Its time has its own row, so it's left out of the notes shown here
   const fields = it ? (it.fields || []).filter((f) => !/^(for|deadline)$/i.test(f[0]))
-    .map((f) => ({ k: f[0], v: /^(notes|why)\b/i.test(f[0]) ? f[1].replace(/(^|\s)Time: .+?\.(?=\s|$)/, '').replace(/\s{2,}/g, ' ').trim() : f[1] }))
+    .map((f) => ({ k: f[0], v: /^(notes|why)\b/i.test(f[0]) ? f[1].replace(/(^|\s)Time: .+?\.(?=\s|$)/, '').replace(it.under_title ? 'Under: ' + it.under_title + '.' : '\u0000', '')
+      .replace(/(^|\s)Ticked off: \d{4}-\d\d-\d\d(?: \d\d:\d\d)?\./, '').replace(/\s{2,}/g, ' ').trim() : f[1] }))
     .filter((f) => f.v) : [];
   const details = it ? (it.details || []).map((t) => ({ t })) : [];
-  const after = (r) => { if (r && r.id && r.id !== st.tdItem) app.setState({ tdItem: r.id }); };
+  const after = (r) => { if (r && r.id && r.id !== curId) setCur(r.id); };
   const rename = (e) => {
     const t = (e.target.value || '').trim().replace(/\s+/g, ' ');
     if (!it) return;
     if (!t) { e.target.value = it.title; return; }
     const was = it.id;  // an undo gives the item its old name, and with it its old id
     const box = e.target, old = it.title;
-    if (t !== it.title) send(app, { rename: it.id, title: t }, null, () => app.setState({ tdItem: was })).then((r) => { if (r) after(r); else box.value = old; });
+    if (t !== it.title) send(app, { rename: it.id, title: t }, null, () => setCur(was)).then((r) => { if (r) after(r); else box.value = old; });
   };
   const renameKey = (e) => {
     if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); e.target.blur(); }
@@ -367,8 +399,46 @@ function realVals(st, ctx, D) {
   if (rep) repRows.unshift({ a: rep[0].toUpperCase() + rep.slice(1), b: 'Chosen', pick: () => app.setState({ sheet: null }) });
   const moveRows = listsOf(d).filter((x) => (!il || x.key !== il.key) && !['done', 'letgo', 'grocoff'].includes(x.kind)).map((x) => ({
     a: x.name, b: '',
-    pick: () => { app.setState({ sheet: null }); if (it) send(app, { move: it.id, to: x.key }).then((r) => { if (r) app.setState({ tdList: x.key, tdItem: r.id || it.id }); }); }
+    pick: () => { app.setState({ sheet: null }); if (it) send(app, { move: it.id, to: x.key }).then((r) => { if (r) { app.setState({ tdList: x.key }); setCur(r.id || it.id); } }); }
   }));
+  // What sits under it: its own sub-items (each opens its own screen), and an add box
+  const iTodo = !!il && ['commit', 'q1', 'q2', 'q3', 'q4', 'other'].includes(il.kind);
+  const kids = it ? il.items.filter((x) => x.under === it.id) : [];
+  const subs = kids.map((k) => Object.assign({
+    id: k.id, title: k.title, meta: metaOf(k, iClosed, il.kind),
+    mc: !iClosed && !k.ticked && (soon(k.deadline) || blockGone(k.planned)) ? '#b42318' : '#475569',
+    toggle: () => { if (!iClosed) send(app, k.ticked ? { open: k.id } : { done: k.id }); },
+    open: () => app.go('todoItem', { tdItem: k.id, tdList: il.key, tdPath: (tpath.length && depth > 0 ? tpath.slice(0, depth) : [it.id]).concat(k.id), tdSub: '' })
+  }, tick(!!k.ticked || iClosed)));
+  const subKey = (e) => {
+    if (e.key !== 'Enter' || e.shiftKey || e.isComposing) return;
+    e.preventDefault();
+    const t = (e.target.value || '').trim(); if (!t || !it) return;
+    e.target.value = ''; e.target.style.height = '';
+    app.setState({ tdSub: '' });
+    send(app, { add: t, under: it.id });
+  };
+  const subInput = (e) => { const ta = e.target; ta.style.height = 'auto'; ta.style.height = Math.min(ta.scrollHeight, 140) + 'px'; app.quietState({ tdSub: ta.value }, ta); };
+  const subHead = kids.length ? 'Under it · ' + (iClosed ? kids.length : it.sub_open + ' open' + (it.sub_done ? ', ' + it.sub_done + ' done' : '')) : 'Under it';
+  // Its one number: its own time plus everything still open under it
+  const totalText = it && !iClosed && !iTicked && kids.length
+    ? [it.total, it.sub_untimed ? it.sub_untimed + ' under it not timed yet' : ''].filter(Boolean).join(' · ') : '';
+  // Under another item, or a main item again. Everything open on the to-do lists can take it, except itself
+  // and what's under it.
+  const below = new Set();
+  if (it) { const walk = (id) => { below.add(id); for (const y of il.items) if (y.under === id) walk(y.id); }; walk(it.id); }
+  const underRows = [];
+  if (it && it.under) underRows.push({ a: 'A main item again', b: 'Out from under ' + it.under_title, pick: () => { app.setState({ sheet: null }); send(app, { under: it.id, parent: 'top' }).then(after); } });
+  if (it) for (const x of listsOf(d)) {
+    if (!['commit', 'q1', 'q2', 'q3', 'q4', 'other'].includes(x.kind)) continue;
+    for (const y of x.items) {
+      if (y.ticked || (x.key === il.key && below.has(y.id)) || y.id === it.under) continue;
+      underRows.push({ a: y.title, b: x.name + (y.under_title ? ' · under ' + y.under_title : ''), pick: () => { app.setState({ sheet: null }); send(app, { under: it.id, parent: y.id }).then((r) => { if (r) { app.setState({ tdList: x.key }); after(r); } }); } });
+    }
+  }
+  if (!underRows.length) underRows.push({ a: 'Nothing else is open on your lists', b: '', pick: () => app.setState({ sheet: null }) });
+  const upInStack = !!it && !!it.under && depth > 1 && tpath[depth - 2] === it.under;
+  const openUp = () => { if (!it || !it.under) return; if (upInStack) app.back(); else app.go('todoItem', { tdItem: it.under, tdList: il.key, tdPath: [it.under], tdSub: '' }); };
   // The overview's add box: HQ adds into a named list, so Enter asks which one first.
   const pickRows = listsOf(d).filter((x) => !['done', 'letgo', 'grocoff'].includes(x.kind)).map((x) => ({
     a: x.name, b: '', pick: () => { const t = app.state.tdPending; app.setState({ sheet: null, tdPending: '' }); if (t) send(app, { add: t, list: x.key }); }
@@ -380,7 +450,8 @@ function realVals(st, ctx, D) {
     pickList: { title: 'Which list?', rows: pickRows },
     plan: { title: 'Plan it in a block', rows: planRows },
     repeat: { title: 'Comes back', rows: repRows },
-    move: { title: iClosed ? 'Back on a list' : 'Move to another list', rows: moveRows }
+    move: { title: iClosed ? 'Back on a list' : 'Move to another list', rows: moveRows },
+    under: { title: 'Put it under', rows: underRows }
   };
 
   const rows = { todo: ['To-do', d ? openCount + ' open' : (loading ? '…' : ''), 'todo'] };
@@ -393,30 +464,43 @@ function realVals(st, ctx, D) {
     titles: { todoList: listTitle },
     submit: { todoOverview: (text) => { if (!d) return; app.setState({ tdPending: text, sheet: 'pickList' }); } },
     values: {
-      boxes, item, itemDeco: 'none', tickLabel: 'Tick it off',
-      tickItem: () => { if (!it) return; send(app, iGro ? { tick: it.id } : { done: it.id }, (x) => without(x, it.id)); app.back(); },
+      boxes, item, itemDeco: iTicked ? 'line-through' : 'none', tickLabel: iTicked ? 'Open it again' : 'Tick it off',
+      tickItem: () => {
+        if (!it) return;
+        if (iTicked) { send(app, { open: it.id }); return; }  // a ticked-off sub-item, back open
+        if (it.sub_open) { send(app, { done: it.id }); return; }  // HQ says what's still open under it
+        if (it.under) { send(app, { done: it.id }); app.back(); return; }  // ticked off where it is, under its main item
+        send(app, iGro ? { tick: it.id } : { done: it.id }, (x) => without(x, it.id)); app.back();
+      },
       letGo: () => { if (!it) return; send(app, { letgo: it.id, why: '' }, (x) => without(x, it.id)); app.back(); },
       todoRows, todoFilters, listClosed: closed, listOpen: !!l && !closed,
       openDone: () => app.go('todoList', { listKind: 'done', tdList: doneL ? doneL.key : null }),
       openLetgo: () => app.go('todoList', { listKind: 'letgo', tdList: letgoL ? letgoL.key : null }),
-      plannedText: it && it.planned ? planWords(it.planned) + ' · ' + it.planned.title + (blockGone(it.planned) ? ', but ' + GONE : '') : 'Not planned',
+      plannedText: it && it.planned ? planWords(it.planned) + ' · ' + it.planned.title + (blockGone(it.planned) ? ', but ' + GONE : '')
+        : (it && it.hold ? 'Not yet: ' + it.sub_untimed + ' under it not timed' : 'Not planned'),
       itemDead: (it && it.deadline) || 'None', itemDeadC: it && it.deadline && soon(it.deadline) ? '#b42318' : '#0f172a',
       repeatText: rep ? 'Repeats ' + rep : 'Doesn’t repeat',
       sheetPlan: () => app.setState({ sheet: 'plan' }), sheetRepeat: () => app.setState({ sheet: 'repeat' }), sheetMove: () => app.setState({ sheet: 'move' }),
       todoX: {
+        // sub-items
+        crumb: it && it.under ? '‹ Under ' + it.under_title : '', openUp,
+        showSubs: !!it && iTodo ? (kids.length > 0 || !iTicked) : kids.length > 0, subs, subHead,
+        canSub: !!it && iTodo && !iTicked, subDraft: st.tdSub, subInput, subKey,
+        totalText, totalC: it && it.sub_untimed ? '#b42318' : '#0f172a', timePlace: kids.length ? 'None of its own' : 'Not timed yet',
+        canMove: !!it && !it.under, canUnder: !!it && iTodo && !iTicked, sheetUnder: () => app.setState({ sheet: 'under' }),
         loading, failed: !d && !off && !!st.tdErr, retry,
         hasCommit: commit.length > 0, commitName: commit.map((x) => x.name).join(' + '),
         commitLine: cItems.length ? cItems.slice(0, 3).map((x) => x.title).join(' · ') + (cItems.length > 3 ? ' …' : '') : 'Nothing promised right now',
         openCommit: commit.length ? openList(commit[0].key) : () => {},
         empty: off || empty, full: !!d && !empty,
         axes: !!d && !empty, mxRows: '1fr', hint: d && !empty ? 'Important but not urgent first: that’s where the needle movers are. Keep it up to date by talking, or tick things off here.' : '',
-        nDone: doneL ? doneL.items.length : '', nLetGo: letgoL ? letgoL.items.length : '',
+        nDone: doneL ? openOf(doneL) : '', nLetGo: letgoL ? openOf(letgoL) : '',
         listNote, hasRows: todoRows.length > 0, sortable,
         addDraft: st.tdAdd, addInput, addKey,
         itemHere: !!it, itemGone: !!d && !it, plainTitle: false, renamable: !!it, nameValue: it ? it.title : '', rename, renameKey,
-        forWho: (it && it.for) || 'You', planC: it && blockGone(it.planned) ? '#b42318' : '#0f172a',
-        canTime: !!it && !iClosed && !iGro && il.kind !== 'wish', timeValue: (it && it.time) || '', setTime, timeKey,
-        canPlan: !!it && !iClosed && !iGro, canRepeat: !!it && !iClosed && !iGro, canTick: !!it && !iClosed && il.kind !== 'grocoff',
+        forWho: (it && it.for) || 'You', planC: it && (blockGone(it.planned) || (!it.planned && it.hold)) ? '#b42318' : '#0f172a',
+        canTime: !!it && !iClosed && !iGro && !iTicked && il.kind !== 'wish', timeValue: (it && it.time) || '', setTime, timeKey,
+        canPlan: !!it && !iClosed && !iGro && !iTicked, canRepeat: !!it && !iClosed && !iGro && !iTicked, canTick: !!it && !iClosed && il.kind !== 'grocoff',
         canLetGo: !!it && !iClosed && !!letgoL, moveLabel: iClosed ? 'Back on a list' : 'Move to a list',
         fields, details
       }
@@ -476,6 +560,7 @@ function demoVals(st, ctx, D) {
         empty: !!st.fresh, full: !st.fresh, nDone: D.done.length, nLetGo: D.letGo.length,
         listNote: '', hasRows: true, sortable: !closedL,
         itemHere: true, itemGone: false, plainTitle: true, renamable: false, forWho: 'You',
+        crumb: '', showSubs: false, subs: [], subHead: '', canSub: false, totalText: '', totalC: '#0f172a', timePlace: 'Not timed yet', canMove: true, canUnder: false,
         canPlan: true, canRepeat: true, canTick: true, canLetGo: true, moveLabel: 'Move to a list', fields: [], details: []
       }
     }

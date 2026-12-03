@@ -277,7 +277,7 @@ it back, with everything under it; to put something on the groceries, add grocer
 instead of being added twice, one that's on already stays; a recipe is a grocery with its ingredients under it (the lists \
 script below: add "milk, eggs" --list groceries --under RECIPE), and it can only be ticked off once everything under it \
 is (unticking one under it puts the recipe back too); it never ticks itself: with everything under it ticked off it shows half ticked in the app, and it's ticked off only when {user} does it or asks you to; order ITEM N puts it at place N in its own list (1 is the top), rename ITEM "NEW NAME" gives it a new name \
-and keeps the rest of its row (H231); plan ITEM BLOCK links it by hand to a block in the calendar (H243: blocks lists the blocks coming up with their ids; BLOCK is that id, or a few words of the block's title with a day and a time), one block can hold several items, and unplan ITEM takes the link off; never by title by itself, only when {user} says which block (on Friday mornings the week is planned this way); repeat ITEM "RULE" makes it come back by itself when it's ticked off (H245: every week, every month on the 26th, every quarter, every year, or every month, the Friday before the 26th; done then brings it back on its own list with the next date as its deadline, the answer says when; let go stops it; repeat ITEM off takes it off), when {user} says something keeps coming back, like a tax return or the rent; the list shows each planned item's block with its time now; several at once in one add give one item each (one per line, or commas on the groceries); add --by "<who you are>, on a call" (or "in the chat"). LIST is a number, a few words of a list's name, or \
+and keeps the rest of its row (H231); sub-items: an item can have items under it, as deep as wanted, each a full to-do item with its own time, deadline, notes and plan: add LIST "WHAT" --under ITEM puts a new one under ITEM (on ITEM's list, whatever LIST says; several at once, one per line), under ITEM PARENT puts an existing item, with what's under it, under another one, and under ITEM top makes it a main item again; done on a sub-item ticks it off where it is (it stays under its main item, ticked off, and drops out of the list's count) and open ITEM brings it back; a main item can only be done once nothing under it is open (the answer names what's left), and then everything under it goes to the done list with it; moving, letting go or reordering a main item takes what's under it along, and a sub-item doesn't change lists on its own; the list counts every open item, the sub-items included, and the summary shows what's under an item as {under it: …}; plan ITEM BLOCK links it by hand to a block in the calendar (H243: blocks lists the blocks coming up with their ids; BLOCK is that id, or a few words of the block's title with a day and a time), one block can hold several items, and unplan ITEM takes the link off; never by title by itself, only when {user} says which block (on Friday mornings the week is planned this way); repeat ITEM "RULE" makes it come back by itself when it's ticked off (H245: every week, every month on the 26th, every quarter, every year, or every month, the Friday before the 26th; done then brings it back on its own list with the next date as its deadline, the answer says when; let go stops it; repeat ITEM off takes it off), when {user} says something keeps coming back, like a tax return or the rent; the list shows each planned item's block with its time now; several at once in one add give one item each (one per line, or commas on the groceries); add --by "<who you are>, on a call" (or "in the chat"). LIST is a number, a few words of a list's name, or \
 important urgent, important not urgent, urgent, neither, wishlist, groceries; ITEM is an id or a few words of it. A \
 longer story in their own words goes under the details in the file, as where-things-go.md says. The mail check \
 never puts anything on it by itself: a mail becomes an item only after {user}'s yes. Done or let go also \
@@ -303,17 +303,34 @@ gives them, by default money makers, client delivery, admin essentials, CEO time
 kind, never in another kind's (an admin item in an admin essentials box, never in a money makers or client delivery \
 box), where what's left of the box (its length minus what's taken) still holds the item's time. A box without a kind, \
 or one not set yet, isn't one to plan into, and a to-do item's own appointment is never a box. Items that already \
-have a time go first. Items without a time aren't booked themselves: they get one 30-minute session first, to sit \
-down and estimate them, booked the same way in a box with room, its title saying it's for estimating the to-dos and \
-its description listing them. That session counts as one of that day's five. Which items, and in what order, is your judgment by their own lists and rules; skip \
-what's already planned. Book each one straight in, without asking first: make it its own new appointment with the \
+have a time go in. Items without a time aren't booked themselves: each one, a main item or a sub-item alike, gets \
+its own 30-minute session first, to sit down and work out how long it takes: its own appointment, booked the same way \
+in a box with room, titled "Estimate: " and the item's name, and linked at once with plan ITEM --event … --estimate \
+(as below, with --estimate at the end). These estimate sessions come first, before the items that have a time, and \
+they never count toward a day's five; neither do sub-items: only items that have a time count, and a main item with \
+sub-items counts once, whatever sits under it. An item whose estimate session is planned shows as estimate session \
+planned; once it has its time, plan it for real (the new link takes the session's place). Which items, and in what \
+order, is your judgment by their own lists and rules; skip what's already planned. Book each one straight in, without asking first: make it its own new appointment with the \
 calendar connector (create_event, only in {user}'s own calendar, nobody invited), inside that box's hours where it \
 still has room, as long as the item's time, titled with the item's name. Then link the item to it at once: \
 python3 "{HQ}/app/todo.py" plan ITEM --event <the id the connector gave back> --cal <the calendarId you made it in> \
 --start <its start as you sent it> --end <its end as you sent it> --by "<who you are>, on a call" (or "in the chat"). \
 Never leave one of them unlinked: HQ tells a planned item's appointment from a box by that link. Talk it through \
 while you do it: per item, in a few words, what you put where (the day, the time, the box), and at the end what \
-didn't fit and why."""
+didn't fit and why.
+- A main item with sub-items is planned as one block. Its one time is its own time plus everything still open under \
+it (the list says it as "in all"). First make one appointment as long as that, titled with the main item's name, in \
+the colour of its kind (create_event's colorId: blocks gives each box its kind's colorId), inside a box of its kind \
+with that much room, and link the main item to it (plan MAIN --event …). Then, inside that block and from its start, \
+make each open sub-item its own appointment, one right after the other, each as long as its own time and titled with \
+its name, and link each one (plan SUB --event …); a sub-item that has sub-items of its own goes the same way in its \
+place: what's under it first, then its own time. Last in the block comes the main item's own time, when it has one: \
+its own appointment at the end of the block, linked with plan MAIN --event … --own-time. So three sub-items of an hour \
+each under a main item with two hours of its own make one five-hour block in the kind's colour, three one-hour \
+appointments from its start, and a two-hour one at its end. HQ refuses to plan a main item while something open under \
+it has no time and no estimate session planned, and the answer names them: plan those estimate sessions first. Once \
+they're planned the main item can be planned for a later day, with the times known so far; say then that its block \
+may need to grow once the estimate is in."""
 
 # H222 (21 October 2026, call at 12:29), in the user's words: "I can just check whether I did it or I didn't do it, or
 # write a note. Then we know at the end of the week we need to discuss it." On every full call and in the direct line's

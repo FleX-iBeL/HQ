@@ -338,7 +338,7 @@ export function vals(st, ctx, D) {
     if (['done', 'letgo', 'groceries', 'grocoff'].includes(l.kind)) continue;
     for (const it of l.items || []) {
       const pl = it.planned;
-      if (pl && (pl.id === e.id || (e.mark_id && pl.id === e.mark_id))) plannedHere.push({ id: it.id, t: it.title, list: l.name, open: () => app.go('todoItem', { tdItem: it.id, tdList: l.key }) });
+      if (pl && (pl.id === e.id || (e.mark_id && pl.id === e.mark_id))) plannedHere.push({ id: it.id, t: it.title, list: l.name, open: () => app.go('todoItem', { tdItem: it.id, tdList: l.key, tdPath: [it.id] }) });
     }
   }
   agX.planned = plannedHere; agX.hasPlanned = plannedHere.length > 0;

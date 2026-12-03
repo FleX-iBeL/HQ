@@ -93,7 +93,7 @@ function dayWords(s) {
 }
 function openNudge(app, x, done) {
   const hit = x.item ? itemFor(app, x.item) : null;
-  if (hit) { app.go('todoItem', { tdItem: hit[1].id, tdList: hit[0].key }); return; }
+  if (hit) { app.go('todoItem', { tdItem: hit[1].id, tdList: hit[0].key, tdPath: [hit[1].id] }); return; }
   const rows = [];
   if (x.reason) rows.push({ a: 'Why it matters', b: x.reason, pick: () => {} });
   rows.push({ a: 'How often', b: (x.paused ? 'Paused for now' : (HOW_OFTEN[x.matters] || HOW_OFTEN.normal)) + (x.added ? ', since ' + dayWords(x.added).toLowerCase() : ''), pick: () => {} });
