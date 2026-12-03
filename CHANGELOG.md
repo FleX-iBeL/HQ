@@ -4,6 +4,8 @@ What was added and changed in each version of HQ, newest first. The small grey v
 
 ## Coming next
 
+## 1.4.0 · 3 December 2026
+
 - A six-week game can be closed before its last day. It becomes a past game from that day: your agents stop bringing it up and texting about it, and everything you played, the notes and the looks back are kept. Done in a chat on the computer, not on a call.
 - An arrow back to the newest message. When you've scrolled up in a chat with one of your agents, in a call's chat or in a past call, a small round arrow shows at the bottom right of the messages; one tap scrolls all the way down. It's gone again once you're at the newest message.
 - A chat you come back to opens at its newest message. Before, a chat could sit at the top when its texts arrived a moment after the page opened it, and a call's chat opened at its first line.
