@@ -51,6 +51,8 @@ A spec (JSON), the team's to write from the map:
     python3 app/games.py diary "TEXT" [--feel F] [--track T] [--at "YYYY-MM-DD HH:MM"] [--game G]
     python3 app/games.py week [N] "TEXT" [--game G]     the look back on week N (default the last week that ended)
     python3 app/games.py debrief "TEXT" [--game G]      the look back at the end: fun, useful, learned
+    python3 app/games.py close ["WHY"] [--game G]       end a game before its last day, on the user's word: it's a past
+                                                game from today, everything played is kept (not from a call)
     python3 app/games.py undo                   puts back the last change made here, if nothing changed since
 
 GAME is a game's id or a few words of its name; without --game it's the one game being played (or set up, or looked
@@ -70,7 +72,7 @@ ROOT = Path(__file__).resolve().parent.parent  # HQ
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "routine"))
 import hqlock  # noqa: E402  F102: one lock across processes, unique temp files
 FILE = "HQ/games.json"  # in the workspace
-WRITES = ("new", "spec", "tick", "count", "note", "diary", "week", "debrief", "undo")
+WRITES = ("new", "spec", "tick", "count", "note", "diary", "week", "debrief", "close", "undo")
 _lock = hqlock.For(lambda: path())
 KEEP_LOG = 300  # the last changes a game keeps, newest first
 
@@ -295,6 +297,11 @@ def _played(g: dict, today: date | None = None) -> list[str]:
     """The days played so far (today counts once it's started; up to the last day)."""
     t, d = today or _today(), _dates(g)
     last = min(t, d["end"])
+    if g.get("closed"):  # a game closed early stops counting on the day it was closed
+        try:
+            last = min(last, date.fromisoformat(str(g["closed"])[:10]))
+        except ValueError:
+            pass
     n = (last - d["start"]).days + 1
     return [(d["start"] + timedelta(days=i)).isoformat() for i in range(max(0, n))]
 
@@ -788,6 +795,19 @@ def _opt(args: list[str], name: str, flag: bool = False):
     return False if flag else ""
 
 
+@_change
+def close(d, why: str = "", game: str = "", by: str = "") -> str:
+    """3 December 2026: a game ended before its last day, on the user's word. It becomes a past game from today: nothing
+    more is asked or texted about it, and everything played, the notes, the diary and the looks back are kept."""
+    g = _find(d, game)
+    if g.get("closed"):
+        raise ValueError(f"{g['name']} is already closed.")
+    g["closed"] = _today().isoformat()
+    why = " ".join(str(why).split())[:600]
+    _log(g, "closed early" + (": " + why if why else ""), by)
+    return f"{g['name']} is closed. Everything played is kept with the past games."
+
+
 def run(argv: list[str]) -> tuple[int, str]:
     """One command, here (never handed over): its exit code and what it says."""
     args = list(argv)
@@ -824,6 +844,8 @@ def run(argv: list[str]) -> tuple[int, str]:
             return 0, week(n, text, game=game, by=by)["said"]
         if cmd == "debrief" and len(args) == 2:
             return 0, debrief(args[1], game=game, by=by)["said"]
+        if cmd == "close" and len(args) <= 2:
+            return 0, close(args[1] if len(args) > 1 else "", game=game, by=by)["said"]
         if cmd == "undo":
             r = undo()
             return (0 if r["ok"] else 1), r["said"]

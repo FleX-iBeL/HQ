@@ -82,7 +82,7 @@ WRITES = {"jobs": {"mail-on", "mail-off", "mail-fast", "mail-hourly"},  # the ma
           "todo": {"add", "done", "letgo", "move", "tick", "untick", "order", "rename", "undo", "plan", "unplan", "repeat", "time",
                    "under", "open"},
           "pings": {"appt", "remind", "remind-every", "remind-stop", "cancel", "note", "note-clear", "watch", "unwatch", "out", "out-stop", "nudge", "nudge-done", "nudge-later", "call", "call-cancel", "answered"},
-          "games": {"new", "spec", "tick", "count", "note", "diary", "week", "debrief", "undo"},
+          "games": {"new", "spec", "tick", "count", "note", "diary", "week", "debrief", "close", "undo"},
           "lists": {"add", "set", "link", "unlink", "done", "open", "drop", "delete", "move", "under", "tick", "untick", "import-wish", "import-groceries", "undo"},  # the bucketlist, the wishlist, the groceries
           "coaching": {"done", "later"},
           "handover": {"edit", "put", "tidy", "mail-off"},  # put: a whole small file, with one-way sync; tidy: folders, moves and copies a call on the backup asked for; mail-off: mails off the list
