@@ -200,7 +200,7 @@ function sentWhen(at) {
 function shellWords(st, ctx, parts, V) {
   const { app, AG, sa } = ctx;
   const mpv = V.mpv || {};
-  const bars = ((mpv.usage && mpv.usage.bars) || []).map((b) => ({ key: b.key || b.name, label: b.name + ' usage', line: b.line, pct: b.pct + '%', w: b.w + '%', op: b.op == null ? 1 : b.op }));
+  const bars = ((mpv.usage && mpv.usage.bars) || []).map((b) => ({ key: b.key || b.name, label: b.name + ' usage', line: b.line, pct: b.pct + '%', w: b.w + '%', op: b.op == null ? 1 : b.op, mark: b.mark || 0, hasMark: !!b.hasMark }));
   const hl = (k) => inOrder('homeLines', (parts.agent[k] || {}).homeLines);
   const ring = st.cRing ? AG[st.cRing.agent] || AG.donna : AG.donna;
   const halo = (a) => (a.ring || 'rgba(109,40,217,0.18)').replace(/[\d.]+\)$/, '0.15)');
