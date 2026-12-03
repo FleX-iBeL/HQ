@@ -85,7 +85,7 @@ WRITES = {"jobs": {"mail-on", "mail-off", "mail-fast", "mail-hourly"},  # the ma
           "games": {"new", "spec", "tick", "count", "note", "diary", "week", "debrief", "undo"},
           "lists": {"add", "set", "link", "unlink", "done", "open", "drop", "delete", "move", "under", "tick", "untick", "import-wish", "import-groceries", "undo"},  # the bucketlist, the wishlist, the groceries
           "coaching": {"done", "later"},
-          "handover": {"edit", "put"},  # put: a whole small file, with one-way sync
+          "handover": {"edit", "put", "tidy", "mail-off"},  # put: a whole small file, with one-way sync; tidy: folders, moves and copies a call on the backup asked for; mail-off: mails off the list
           "set_status": {"set"},  # the status block from a call on the backup
           "agenda": {"changed"},  # the mark that something wrote in the calendar (the main reads it again)
           "direct_line": {"put", "reply-bg"},  # a line of a text thread (Donna's, the team line, the coaching line); her answer runs on the main

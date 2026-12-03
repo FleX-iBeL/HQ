@@ -4,6 +4,11 @@ What was added and changed in each version of HQ, newest first. The small grey v
 
 ## Coming next
 
+- Tidying in your own folder needs no yes any more. On a call or in a text your agent makes a new folder, moves, renames and copies files inside your folder without asking, never over something that's already there. Removing a file always asks, and so does anything outside your folder. The files with their own way in (your vision and rules, the to-do list, the mail list, the logs) stay as they were, and HQ's own files aren't moved.
+- Your agent asks before she changes, moves or renames a file you didn't bring up.
+- A Word file or a PDF in your folder is read like any other file, without a yes for each one. A loop over the files in a folder, a checksum and showing a folder in Finder (on a Mac) go without a yes too.
+- Mails come off your mail list in one go: say which can go, and each one gets its line under Closed so the mail check doesn't bring it back.
+- With two computers: a folder, move or copy asked on the backup is made by the main, like an edit, so both keep the same folder. And in a call's transcript a change the main made says "done on the main", not "refused".
 - Sub-items on the to-do list. Open an item and add things under it, as deep as you want; each one is a full to-do item with its own time, deadline, notes and plan. Put an existing item under another one with Put it under…, or make it a main item again. A list shows its main items; what sits under one is on its own screen.
 - Ticking off a sub-item keeps it where it is, under its main item, ticked off. A main item can only be ticked off once nothing under it is open; HQ says what's left. Then everything under it goes to Done with it. Moving, letting go or reordering a main item takes what's under it along.
 - The matrix counts every open item, the ones under another included: four main items with twenty under them show as 24, and a ticked-off sub-item takes one off.

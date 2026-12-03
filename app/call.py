@@ -459,7 +459,7 @@ class Call:
             pass
         if tool in SESSION_TOOLS and tool != "Skill":
             return  # loading tools and the session's own to-do list: noise in a transcript
-        self.transcript.tool(summary, decision.verdict, decision.why)
+        self.transcript.tool(summary, decision.verdict, decision.why, handed=getattr(decision, "handed", False))
 
     async def warm(self) -> None:
         """Open the Claude session and prime it (the folder's files are read into its

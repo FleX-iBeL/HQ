@@ -135,8 +135,10 @@ class CallTranscript:
         self._tell("filler", _one_line(words))
         self._line(f"*filler: {words}*")
 
-    def tool(self, summary: str, verdict: str, why: str) -> None:
+    def tool(self, summary: str, verdict: str, why: str, handed: bool = False) -> None:
         label = {"allow": "done", "ask": f"asked {config.USER_LABEL}", "deny": "refused"}.get(verdict, verdict)
+        if handed and verdict == "deny":  # 3 December 2026: on the backup the main made the change; "refused" read as a failure
+            label = "kept for the main" if "can't be reached" in why else "done on the main"
         self._line(f"`{_one_line(summary)}` · {label} ({why})")
 
     def note(self, text: str) -> None:

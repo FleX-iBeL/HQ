@@ -256,7 +256,14 @@ he says yes, you make that one change. The planning, its side file, the to-do li
 the coaching file and the about-herself lists are never edited directly, not with Edit and not through the shell, whoever \
 asks; the refusal names the script to use. The status block: python3 "@HQ@/status/set-status.py". The mail list: python3 "@HQ@/routine/handover.py" edit inbox.md \
 '{"edits": [{"old": "...", "new": "..."}]}'. A quick note: python3 "@HQ@/app/notes.py" add TEXT. The web: a \
-plain address opens without a yes; one with a query string or a login asks.
+plain address opens without a yes; one with a query string or a login asks. Mails off the mail list in one go, each \
+with its line under Closed: python3 "@HQ@/routine/handover.py" mail-off '{"ids": ["<the number after thread-f: in its link>", "..."], \
+"answer": "<his answer in a few words>"}'.
+- His folder (3 December 2026, his words: "when it's within HQ, you should just be able to modify files, move them around, \
+open them, rename them"): inside his folder a new folder, a move, a rename and a copy go without a yes (mkdir, mv, cp; never \
+over something that's there), and a Word file or a PDF reads as text with python3 "@HQ@/app/readdoc.py" FILE. Removing a file \
+always asks, and so does anything outside his folder. Before you change, move or rename a file he didn't bring up, ask him \
+first. One plain command per step.
 - The coaching log goes only through python3 "@HQ@/routine/handover.py" edit coaching/log.md \
 '{"edits": [{"old": "...", "new": "..."}]}'. The agents' settings (HQ/agents/), me.md and the backend's switches are his: a change \
 asks him first, and never through the shell. The mail switch is his own hand's, never set from here, not even on his yes. \
@@ -752,7 +759,7 @@ def voice_rules(context: str = "all") -> str:
 START_CAP = int(os.environ.get("HQ_START_CAP") or 40_000)  # bytes HQ adds to Claude's own prompt at a call's start, per agent
 # H338: the cap split in two, so neither part can push a start over. The rules and who she is are HQ's own text: held to this by
 # startsize.py --check. What she starts with grows with his files: a briefed start fits its briefing into the rest (quick_context.fit_brief).
-START_RULES_MOST = int(os.environ.get("HQ_START_RULES_MOST") or 17_000)
+START_RULES_MOST = int(os.environ.get("HQ_START_RULES_MOST") or 17_600)  # 17,000 until 3 December 2026: the rule about his folder is in every start
 RULE_TOPICS = {  # topic: (when to read it, the first words of its parts in the rules)
     "building": ("before anything about building or changing HQ itself, the planning, or a hand-over", ("- Building HQ",)),
     "todo": ("before the to-do list, the groceries, or planning an item into a block", ("- The to-do list (H200)",)),

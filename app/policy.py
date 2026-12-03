@@ -20,6 +20,7 @@ Two switches: unattended (after hang-up: nobody to ask, so ASK means no) and dry
 """
 from __future__ import annotations
 
+import glob
 import json
 import os
 import re
@@ -255,6 +256,7 @@ class Decision:
     handed: bool = False  # H203: not made here, but done: the backup handed it to the main, which wrote it (or will)
     door: bool = False  # F114: a refused try at one of his doors (his switch, his yes, another agent's ledger): on the ledger, once
     road: bool = False  # F145: refused, but `why` names the right road to take instead (said as that, not "don't try another way")
+    ops: list | None = None  # tidying in his folder (3 December 2026): the folders, moves and copies this step makes, for the backup to hand to the main
 
 
 # -- the lists -------------------------------------------------------------------
@@ -316,7 +318,17 @@ SAFE_READ_COMMANDS = {"ls", "grep", "rg", "find", "wc", "head", "tail", "cat", "
                       # and the outside still ask.
                       "cut", "diff", "cmp", "column", "nl",
                       # 27 October 2026 (test of Moneypenny's profile): `rev` asked; it only reads, like cut.
-                      "rev"}
+                      "rev",
+                      # 3 December 2026: checksums only read (she compared payslip copies and each one asked).
+                      "md5", "md5sum", "shasum", "sha1sum", "sha256sum", "cksum"}
+# 3 December 2026, his words after a call of 28 asks: "when it's within HQ, you should just be able to modify files, move them
+# around, open them, rename them, etc." A new folder, a move or rename and a copy inside his folder go without a yes, with
+# only these flags, never over something that's there. Removing always asks ("removing still needs to ask"), and so does
+# anything outside ("outside the root always just needs to be asked").
+TIDY_COMMANDS = {"mkdir": "pv", "mv": "nv", "cp": "nvpRr"}
+TIDY_MOST = 2000  # files under a folder that's moved or copied whole; more than that asks
+# Folders HQ keeps itself: nothing in them is moved, renamed or copied over without asking.
+PROGRAM_FOLDERS = ("coaching", "hq/calls", "hq/agents", "hq/ledger", "hq/direct-line", "hq/coaching-line", "hq/team-line")
 # H281: commands that read only their own text or tell about this computer; no file of his goes through them.
 INFO_COMMANDS = {"tr", "basename", "dirname", "realpath", "readlink", "uptime", "df", "free", "uname", "id"}
 # H281: a program in the first word after the options (sed's script, awk's program, jq's filter), checked on its own.
@@ -343,6 +355,10 @@ class Policy:
     events: dict[str, tuple[bool, str]] = field(default_factory=dict)
     # H277: where a cd earlier in the same command went, so `cd HQ && python3 routine/sprint.py …` is known.
     _cwd: Path | None = None
+    # Tidying (3 December 2026): what the steps of one command made, took and moved away so far, so `mkdir A && mv x A/` is followed.
+    _made: set = field(default_factory=set)
+    _taken: set = field(default_factory=set)
+    _moved: set = field(default_factory=set)
     # H280: a call about building HQ (Moneypenny's context "build") writes Claude's memory for the workspace without
     # a yes, so a lesson she learns is there at the next call's start.
     memory_writes: bool = False
@@ -674,7 +690,7 @@ class Policy:
                 return _ask("run a shell command", "a complex shell command")
             else:
                 segments[-1].append(tok)
-        segments = _loops(segments)
+        segments = _loops(segments, self._loop_files)
         if segments is None:
             return _ask("run a shell command", "a shell loop it can't follow")
         segments = [seg[2:] if len(seg) > 2 and seg[0] == "timeout" and re.fullmatch(r"\d+(?:\.\d+)?[smhd]?", seg[1]) else seg
@@ -682,6 +698,7 @@ class Policy:
         # H277: several steps chained count as one; a cd carries over to the steps after it.
         results: list[tuple[list[str], Decision]] = []
         self._cwd = None
+        self._made, self._taken, self._moved = set(), set(), set()
         try:
             for seg in segments:
                 if any("$" in w for w in seg):
@@ -708,7 +725,16 @@ class Policy:
                                                 f"are fine on their own: run them again without this step",
                                      question=d.question, retry=d.retry, handed=d.handed, door=d.door, road=d.road)
                     return d
-        return Decision(ALLOW, "; ".join(dict.fromkeys(d.why for _, d in results)))
+        ops = [op for _, d in results for op in (d.ops or [])]
+        if ops and not self.dry_run and is_backup() and any(one_writer(x) for op in ops for x in _op_paths(op)):
+            # On the backup only the main writes: it makes the same folders and moves on its own copy, and the sync brings
+            # them here. Made here instead, the main kept every old name and the two folders drifted apart (3 December 2026).
+            if any(not d.ops and seg[:1] != ["cd"] for seg, d in results):
+                return Decision(DENY, "this HQ is the backup, so new folders, moves and copies are made by the main: run them "
+                                      "as one command of their own (only cd, mkdir, mv and cp in it), and any look in a "
+                                      "command after it", retry=True)
+            return self._hand_tidy(ops)
+        return Decision(ALLOW, "; ".join(dict.fromkeys(d.why for _, d in results)), ops=ops or None)
 
     def _bash_one(self, words: list[str]) -> Decision:
         if not words:
@@ -789,8 +815,10 @@ class Policy:
                 return Decision(ALLOW, "an edit of the mail list, with its lock")
             if len(args) == 4 and args[1] == "edit" and args[2] == LOG_REL:  # F114: the log's way in, since the file itself is refused
                 return Decision(ALLOW, "an edit of the coaching log, with its lock")
+            if len(args) == 3 and args[1] == "mail-off":  # 3 December 2026: mails off the list by their link, with their line under Closed
+                return Decision(ALLOW, "mails taken off the mail list, with its lock")
             return Decision(DENY, "from a call, the handover script only edits the mail list or the coaching log "
-                                  "(edit inbox.md JSON, edit coaching/log.md JSON)")
+                                  "(edit inbox.md JSON, edit coaching/log.md JSON) and takes mails off the list (mail-off JSON)")
         # F99: the status block's way in, since the planning file itself is refused.
         if prog in ("python3", "python") and args and self.status_script(args[0], "set-status.py"):
             return Decision(ALLOW, "the status block")
@@ -940,6 +968,16 @@ class Policy:
             if len(args) == 1 or (len(args) == 2 and args[1] in ("on", "off")):
                 return Decision(ALLOW, "the lid-closed sleep switch")
             return Decision(DENY, "the lid-closed sleep switch takes only on or off")
+        # 3 December 2026: a Word file or a PDF in his folder, read as text; nothing written.
+        if prog in ("python3", "python") and args and self.hq_app_script(args[0], "readdoc.py"):
+            if any(a.startswith("-") for a in args[1:]) or len(args) < 2:
+                return Decision(DENY, "the document reader takes only file names", retry=True)
+            return self._read_paths(args[1:], plain=True)
+        if prog in TIDY_COMMANDS and not self.after_call:
+            return self._tidy(prog, args)
+        if prog == "open" and sys.platform == "darwin" and len(args) == 1 and not args[0].startswith("-") \
+                and self.inside(args[0]) and os.path.isdir(self._real(args[0])):
+            return Decision(ALLOW, "showing a folder of his in Finder")
         if prog in INFO_COMMANDS:
             return Decision(ALLOW, "a look at this computer")
         if prog in ("dpkg", "apt", "systemctl", "journalctl", "ss"):
@@ -959,6 +997,181 @@ class Policy:
                 return _ask("write lines into a file", "uniq into a file")  # H281: uniq's second name is written
             return self._read_paths(args)
         return _ask(f"run the command {prog}", "a shell command")
+
+    # -- tidying in his folder (3 December 2026) ---------------------------------
+
+    def _real(self, path: str) -> Path:
+        p = Path(path).expanduser()
+        if not p.is_absolute():
+            p = self._base() / p
+        return Path(os.path.realpath(p))
+
+    def _loop_files(self, before: list[list[str]], pattern: str) -> list[str] | None:
+        """The files a loop's `*.docx` stands for, as the shell would fill it in: in his folder or HQ only, where the
+        steps before it went with cd. None when it's elsewhere, matches nothing, or matches too many."""
+        base = self.folder
+        for seg in before:
+            if seg[:1] == ["cd"] and len(seg) > 1:
+                t = Path(seg[1]).expanduser()
+                base = Path(os.path.realpath(t if t.is_absolute() else base / t))
+        whole = Path(pattern).expanduser()
+        found = sorted(glob.glob(str(whole if whole.is_absolute() else base / pattern)))
+        if not found or len(found) > 200:
+            return None
+        if not all(self._in(Path(os.path.realpath(f))) for f in found):
+            return None
+        return found if whole.is_absolute() else [os.path.relpath(f, base) for f in found]
+
+    def _in(self, real: Path) -> bool:
+        return real == self.folder or self.folder in real.parents or real == HQ_ROOT or HQ_ROOT in real.parents
+
+    def _not_free(self, rel: Path, is_dir: bool) -> str | None:
+        """Why this file or folder in his folder isn't made, moved, renamed or copied over without asking; None when it is."""
+        parts = rel.parts
+        if not parts or parts[0] == "..":
+            return "the folder itself"
+        top, low = parts[0], rel.as_posix().casefold()
+        if top in self.protected:
+            return f"the {top} folder is never changed"
+        if top in (".git", ".claude"):
+            return "git's own files and the project setup aren't moved"
+        if re.match(r"^my notes .*\.md$", rel.name, re.I):
+            return "your own notes are never changed"
+        if (low in WAYS_IN or low == LOG_REL or _PROOF.match(low) or _ABOUT_LIST.match(low) or _LEDGER.match(low)
+                or low in PROGRAM_STATE or low == hqpaths_mail_rel()):
+            return f"{rel.name} has its own way in"
+        if rel.name.casefold() == "claude.md" or low in VISION_FILES or HIS_SETUP.match(low):
+            return f"{rel.name} is his: it changes only on his yes"
+        if any(low == f or low.startswith(f + "/") for f in PROGRAM_FOLDERS) or low == "hq":
+            return "HQ keeps that folder itself"
+        if len(parts) == 2 and top.casefold() == "hq" and not is_dir:
+            return f"{rel.name} is one of HQ's own files"
+        return None
+
+    def _free_to_tidy(self, real: Path, will_be_dir: bool = False) -> str | None:
+        """A path in his folder that a tidy step touches: why it asks, or None. A folder is checked through and through."""
+        try:
+            rel = real.relative_to(self.folder)
+        except ValueError:
+            return "outside the folder"
+        is_dir = real.is_dir() or will_be_dir or real in self._made
+        why = self._not_free(rel, is_dir)
+        if why or not real.is_dir():
+            return why
+        seen = 0
+        for root, dirs, files in os.walk(real):
+            for name, d in [(n, True) for n in dirs] + [(n, False) for n in files]:
+                seen += 1
+                if seen > TIDY_MOST:
+                    return "too many files in that folder to check"
+                why = self._not_free((Path(root) / name).relative_to(self.folder), d)
+                if why:
+                    return why
+        return None
+
+    def _tidy(self, prog: str, args: list[str]) -> Decision:
+        """mkdir, mv, cp inside his folder: free when every path is his to tidy and nothing that's there is replaced."""
+        ask = lambda why: _ask(f"run the command {prog}", why)  # noqa: E731
+        names: list[str] = []
+        plain = False
+        for a in args:
+            if not plain and a == "--":
+                plain = True
+            elif not plain and a.startswith("-") and len(a) > 1:
+                if not set(a[1:]) <= set(TIDY_COMMANDS[prog]):
+                    return ask("a shell command")
+            else:
+                names.append(a)
+        paths: list[tuple[str, Path]] = []
+        for a in names:
+            if any(c in a for c in "*?["):
+                whole = Path(a).expanduser()
+                found = sorted(glob.glob(str(whole if whole.is_absolute() else self._base() / a)))
+                if not found:
+                    return Decision(DENY, f"nothing here matches {a}: check the name", retry=True)
+                paths += [(f, Path(os.path.realpath(f))) for f in found]
+            else:
+                paths.append((a, self._real(a)))
+        if not paths or (prog != "mkdir" and len(paths) < 2):
+            return ask("a shell command")
+        if not all(r == self.folder or self.folder in r.parents for _, r in paths):
+            return _ask("go outside your workspace", "a file outside the folder")
+        there = lambda r: (os.path.lexists(r) and r not in self._moved) or r in self._taken or r in self._made  # noqa: E731
+        ops: list[dict] = []
+        rel = lambda r: r.relative_to(self.folder).as_posix()  # noqa: E731
+        if prog == "mkdir":
+            for _, r in paths:
+                why = self._free_to_tidy(r, will_be_dir=True)
+                if why:
+                    return ask(why)
+                self._made.add(r)
+                ops.append({"op": "mkdir", "path": rel(r)})
+            return Decision(ALLOW, "a new folder in the folder", ops=ops)
+        (last, dst), sources = paths[-1], paths[:-1]
+        into = dst.is_dir() or dst in self._made or last.endswith("/")
+        if len(sources) > 1 and not into:
+            return Decision(DENY, f"{Path(last).name} isn't a folder: make it first, or move one file at a time", retry=True)
+        for name, src in sources:
+            if not there(src):
+                return Decision(DENY, f"{Path(name).name} isn't there: check the name", retry=True)
+            target = dst / src.name if into else dst
+            if there(target):
+                return ask(f"{target.name} is already there, and this would replace it")
+            was_dir = src.is_dir() or src in self._made
+            why = self._free_to_tidy(src) or self._free_to_tidy(target, will_be_dir=was_dir)
+            if why:
+                return ask(why)
+            self._taken.add(target)
+            if was_dir:
+                self._made.add(target)
+            if prog == "mv":
+                self._moved.add(src)
+            ops.append({"op": "move" if prog == "mv" else "copy", "from": rel(src), "to": rel(target)})
+        return Decision(ALLOW, "a move or rename in the folder" if prog == "mv" else "a copy in the folder", ops=ops)
+
+    def tidy_refused(self, ops: list) -> str | None:
+        """The main's own check of a tidy the backup handed it (handover.py tidy): why not, or None. The same rules as a
+        call's mkdir, mv and cp here."""
+        self._cwd = None
+        self._made, self._taken, self._moved = set(), set(), set()
+        for op in ops if isinstance(ops, list) else [None]:
+            if not isinstance(op, dict) or op.get("op") not in ("mkdir", "move", "copy"):
+                return "not a tidy step"
+            parts = [str(op.get(k) or "") for k in (("path",) if op["op"] == "mkdir" else ("from", "to"))]
+            if any(not x or os.path.isabs(x) or ".." in x.split("/") for x in parts):
+                return "a path outside the folder"
+            words = {"mkdir": ["mkdir", "-p", "--", parts[0]], "move": ["mv", "-n", "--", *parts],
+                     "copy": ["cp", "-n", "-R", "--", *parts]}[op["op"]]
+            if op["op"] != "mkdir" and (self.folder / parts[1]).is_dir():
+                return f"{parts[1]} is already there"
+            d = self._tidy(words[0], words[1:])
+            if d.verdict != ALLOW:
+                return d.why
+        return None
+
+    def _hand_tidy(self, ops: list) -> Decision:
+        n = len(ops)
+        what = "this step" if n == 1 else f"these {n} steps"
+        try:
+            if str(HQ_ROUTINE) not in sys.path:
+                sys.path.insert(0, str(HQ_ROUTINE))
+            import role
+            code, out, err, how = role.hand("handover", ["tidy", json.dumps({"ops": ops}, ensure_ascii=False)])
+        except Exception as e:
+            code, out, err, how = 3, "", repr(e), "error"
+        said = " ".join((out + " " + err).split())[:300]
+        if how == "kept":
+            return Decision(DENY, f"this HQ is the backup and the main can't be reached right now, so {what} (folders, moves, "
+                                  "copies) is kept here and goes to the main as soon as it answers; it then comes back with "
+                                  "the sync. Don't make it again", handed=True)
+        if how == "main" and code == 0:
+            return Decision(DENY, f"this HQ is the backup, so the main made {what} (folders, moves, copies); it reaches this "
+                                  "computer with the sync within a minute (a look right now may not show it yet). Don't make "
+                                  "it again", handed=True)
+        if how == "main" and code == 1:
+            return Decision(DENY, f"this HQ is the backup, and the main's copy isn't as it is here ({said}); look again in a "
+                                  "moment, when the sync has brought the main's copy, and make the step on what's there", retry=True)
+        return Decision(DENY, f"this HQ is the backup, and the main didn't take {what} ({said or how})")
 
     def _read_paths(self, args: list[str], plain: bool = False) -> Decision:
         """Every path a read-only command touches must be readable here (plain: args are all names, H281)."""
@@ -1153,7 +1366,11 @@ _NOT = re.compile(
 _HARMLESS = re.compile(r"\b(no problem|no worries|why not|not a problem)\b")
 
 
-def _loops(segments: list[list[str]]) -> list[list[str]] | None:
+def _op_paths(op: dict) -> list[str]:
+    return [str(op[k]) for k in ("path", "from", "to") if op.get(k)]
+
+
+def _loops(segments: list[list[str]], files=None) -> list[list[str]] | None:
     """H277: `for l in A B C; do …; done` becomes its body once per value, with $l, "$l" filled in, so each step
     is judged as if typed out. Only plain loops over plain words; anything else gives None (asks)."""
     out: list[list[str]] = []
@@ -1169,8 +1386,16 @@ def _loops(segments: list[list[str]]) -> list[list[str]] | None:
         if len(seg) < 3 or seg[2] != "in" or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", seg[1]):
             return None
         var, values = seg[1], seg[3:]
-        if any("$" in v or "*" in v or "?" in v for v in values):
+        if any("$" in v for v in values):
             return None
+        if any("*" in v or "?" in v for v in values):  # 3 December 2026: `for f in *.docx` is followed, filled in as the shell would
+            filled: list[str] = []
+            for v in values:
+                got = files(out, v) if files and ("*" in v or "?" in v) else [v]
+                if got is None:
+                    return None
+                filled += got
+            values = filled
         body: list[list[str]] = []
         j = i + 1
         while j < len(segments) and segments[j] != ["done"]:
@@ -1588,7 +1813,7 @@ def _writes(tool: str, inp: dict) -> bool:
         return True  # H213: tidying mail goes without asking, so a test run stops it here
     if tool == "Bash":
         c = inp.get("command") or ""
-        return bool(re.search(r"\bgit\s+(add|commit|push)\b", c))
+        return bool(re.search(r"\bgit\s+(add|commit|push)\b|(?:^|&&|;|\|\|)\s*(?:mkdir|mv|cp)\s", c))
     return False
 
 

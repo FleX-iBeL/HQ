@@ -15,6 +15,14 @@ queue's lock, every other shared file its own lock next to it):
                                                 the call's own Edit (or MultiEdit), all or nothing
 F99 (30 October 2026): a direct Edit of the mail list is refused on a call or a text, so `edit inbox.md JSON` is their
 way in too (app/policy.py lets only that one through); run on the backup, it goes to the main.
+  python3 "routine/handover.py" tidy JSON       3 December 2026: new folders, moves, renames and copies in the workspace
+                                                that a call on the backup asked for, made here on the main's own copy;
+                                                JSON is {"ops": [{"op": "mkdir", "path": REL}, {"op": "move"|"copy",
+                                                "from": REL, "to": REL}, ...]}, checked whole first, nothing replaced
+  python3 "routine/handover.py" mail-off JSON   3 December 2026: mails off the mail list by their link, each with its
+                                                line under Closed; JSON is {"ids": ["<the number after thread-f:>", ...],
+                                                "answer": "his answer in a few words"}. From a call or a text; run on
+                                                the backup, it goes to the main.
 Exit 0 when written, 1 when the main's copy doesn't have the text (nothing written), 2 when it's refused.
 """
 from __future__ import annotations
@@ -145,7 +153,125 @@ def put(rel: str, payload: str) -> int:
     return 0
 
 
+TIDY_MOST = 200
+
+
+def tidy(payload: str) -> int:
+    """New folders, moves, renames and copies in the workspace, as a call on the backup asked: checked whole with the
+    call's own rules (app/policy.py: his own files, HQ's own folders and anything already there are refused), then made
+    in order. Nothing is ever replaced or removed."""
+    import shutil
+    from pathlib import Path
+    try:
+        ops = json.loads(payload).get("ops")
+        assert isinstance(ops, list) and ops and len(ops) <= TIDY_MOST
+    except Exception:
+        print("Refused: no steps given, or too many in one go.")
+        return 2
+    sys.path.insert(0, os.path.join(os.path.dirname(HERE), "app"))
+    import policy
+    folder = os.path.realpath(hqpaths.FOLDER)
+    why = policy.Policy(folder=Path(folder)).tidy_refused(ops)
+    if why:
+        gone = why.endswith("check the name")
+        print(("Not made: " if gone else "Refused: ") + why + ".")
+        return 1 if gone else 2
+    made = 0
+    for op in ops:
+        try:
+            if op["op"] == "mkdir":
+                os.makedirs(os.path.join(folder, op["path"]), exist_ok=True)
+            else:
+                src, dst = os.path.join(folder, op["from"]), os.path.join(folder, op["to"])
+                if os.path.lexists(dst):
+                    raise FileExistsError(dst)
+                if op["op"] == "move":
+                    shutil.move(src, dst)
+                elif os.path.isdir(src):
+                    shutil.copytree(src, dst)
+                else:
+                    shutil.copy2(src, dst)
+        except OSError as e:
+            print(f"Stopped at step {made + 1} of {len(ops)} ({op.get('from') or op.get('path')}): {e.strerror or e!r}. "
+                  f"The {made} before it are made.")
+            return 1
+        made += 1
+    print(f"Made by the main: {made} step{'s' if made != 1 else ''} (folders, moves, copies).")
+    return 0
+
+
+def mail_off(payload: str) -> int:
+    """Mails off the mail list in one go: every line whose link carries one of these thread numbers is taken out, and
+    one line a mail goes under Closed (its date, sender, subject and his answer), so the mail check doesn't bring it
+    back. All or nothing: a number that's on no line stops it, with nothing written."""
+    import datetime
+    try:
+        d = json.loads(payload)
+        ids = [str(x).strip() for x in d.get("ids") or [] if str(x).strip()]
+        answer = " ".join(str(d.get("answer") or "").split())
+        assert ids and answer and all(x.isalnum() for x in ids)
+    except Exception:
+        print('Refused: give {"ids": ["<the number after thread-f: in its link>", ...], "answer": "his answer in a few words"}.')
+        return 2
+    path = os.path.join(hqpaths.FOLDER, "inbox.md")
+    with _lock("inbox.md"):
+        try:
+            with open(path, encoding="utf-8") as f:
+                lines = f.read().split("\n")
+        except OSError as e:
+            print(f"The mail list couldn't be read: {e.strerror}")
+            return 1
+        try:
+            closed_at = next(i for i, l in enumerate(lines) if l.strip() == "## Closed")
+        except StopIteration:
+            print("Not written: the mail list has no Closed section.")
+            return 1
+        end = next((i for i in range(closed_at + 1, len(lines)) if lines[i].startswith("## ")), len(lines))
+        took, missing = [], []
+        for x in ids:
+            hits = [i for i, l in enumerate(lines) if l.startswith("- ") and f"thread-f:{x})" in l and not closed_at < i < end]
+            if not hits:
+                missing.append(x)
+            took += hits
+        if missing:
+            print(f"Not written: no line on the list has {', '.join(missing)} in its link. Nothing was taken off.")
+            return 1
+        today = datetime.date.today().isoformat()
+        new = []
+        for i in sorted(set(took)):
+            parts = lines[i][2:].split(" · ")
+            who, what = (parts[1], parts[2]) if len(parts) > 3 else ("", parts[0][:80])
+            new.append(f"- {today} · {who} · {what} · {answer}")
+        first = next((i for i in range(closed_at + 1, end) if lines[i].startswith("- ")), end)
+        gone = set(took)
+        out = []
+        for i, l in enumerate(lines):
+            if i == first:
+                out += new + ([""] if first == end else [])
+            if i not in gone:
+                out.append(l)
+        if first == len(lines):
+            out += new
+        tmp = f"{path}.handover.{os.getpid()}"
+        with open(tmp, "w", encoding="utf-8") as f:
+            f.write("\n".join(out))
+        with contextlib.suppress(OSError):
+            os.chmod(tmp, os.stat(path).st_mode & 0o777)
+        os.replace(tmp, path)
+        import mailguard
+        mailguard.touched(path)
+    n = len(gone)
+    print(f"Taken off the mail list: {n} line{'s' if n != 1 else ''}, each with its line under Closed.")
+    return 0
+
+
 def main(argv):
+    if len(argv) == 2 and argv[0] == "tidy":
+        return tidy(argv[1])
+    if len(argv) == 2 and argv[0] == "mail-off":
+        if role.is_backup() and not os.environ.get("HQ_ROLE_HERE"):
+            return role.forward("handover", argv)
+        return mail_off(argv[1])
     if len(argv) == 3 and argv[0] == "edit":
         if role.is_backup() and not os.environ.get("HQ_ROLE_HERE"):  # F99: from a call on the backup: the main makes it
             return role.forward("handover", argv)
