@@ -4,6 +4,8 @@ What was added and changed in each version of HQ, newest first. The small grey v
 
 ## Coming next
 
+- An arrow back to the newest message. When you've scrolled up in a chat with one of your agents, in a call's chat or in a past call, a small round arrow shows at the bottom right of the messages; one tap scrolls all the way down. It's gone again once you're at the newest message.
+- A chat you come back to opens at its newest message. Before, a chat could sit at the top when its texts arrived a moment after the page opened it, and a call's chat opened at its first line.
 - Tidying in your own folder needs no yes any more. On a call or in a text your agent makes a new folder, moves, renames and copies files inside your folder without asking, never over something that's already there. Removing a file always asks, and so does anything outside your folder. The files with their own way in (your vision and rules, the to-do list, the mail list, the logs) stay as they were, and HQ's own files aren't moved.
 - Your agent asks before she changes, moves or renames a file you didn't bring up.
 - A Word file or a PDF in your folder is read like any other file, without a yes for each one. A loop over the files in a folder, a checksum and showing a folder in Finder (on a Mac) go without a yes too.

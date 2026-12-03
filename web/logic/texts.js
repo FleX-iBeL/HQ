@@ -12,6 +12,7 @@ import { rich } from '../engine.js';
 import { fit, fitRef, fitBoxes, coarse } from './call.js';
 import * as speech from './speech.js';
 import * as thinkingOf from './thinking.js';
+import * as scrolldown from './scrolldown.js';
 
 export const NAME = 'texts';
 export const WIRED = true;
@@ -387,16 +388,17 @@ function markSeen(app) {
 // Measured afterwards, a long text or her growing thinking always looked like he had scrolled up, and the chat stayed put.
 const END_NEAR = 80;
 const atEnd = (box) => box.scrollHeight - box.scrollTop - box.clientHeight < END_NEAR;
+// A box seen for the first time goes to its end (3 December 2026): a chat he came back to sat at the top when its texts
+// arrived after the page had already tried to scroll, since a box he had never scrolled counted as "scrolled up".
 export function followEnd(box, force) {
   const first = box._hqEnd === undefined;
-  if (first) {
-    box._hqEnd = atEnd(box);
-    box.addEventListener('scroll', () => { box._hqEnd = atEnd(box); }, { passive: true });
-  }
-  if (force || box._hqEnd || (first && box.scrollHeight - box.scrollTop - box.clientHeight < 120)) {
+  if (first) box.addEventListener('scroll', () => { box._hqEnd = atEnd(box); }, { passive: true });
+  if (force || first || box._hqEnd) {
     box.scrollTop = box.scrollHeight;
     box._hqEnd = true;
   }
+  scrolldown.watch(box); // the arrow back to the newest message, while he's scrolled up
+  scrolldown.sync();
 }
 
 // Scroll the open chat (or a past call) to its end: on opening, after a text, and when something new

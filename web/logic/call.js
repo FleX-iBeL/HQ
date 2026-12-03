@@ -19,6 +19,7 @@
 import * as demo from './demo/call.js';
 import { rich } from '../engine.js';
 import * as thinkingOf from './thinking.js';
+import * as scrolldown from './scrolldown.js';
 
 export const NAME = 'call';
 export const WIRED = true;
@@ -356,16 +357,21 @@ function gathered(pc) {
   });
 }
 // The transcript follows the newest line, unless he scrolled up to read.
-function scrollLogs() {
+function scrollLogs(force) {
+  if (typeof document === 'undefined' || typeof requestAnimationFrame === 'undefined') return;
   requestAnimationFrame(() => requestAnimationFrame(() => document.querySelectorAll('[data-hq-call-log]').forEach((el) => {
     // noted as he scrolls, not measured after the new line made it longer (as the chats do, texts.js followEnd)
-    if (el._hqEnd === undefined) {
-      el._hqEnd = el.scrollHeight - el.scrollTop - el.clientHeight < 160;
+    if (el._hqEnd === undefined) { // seen for the first time: it opens at the newest line (3 December 2026)
+      el._hqEnd = true;
       el.addEventListener('scroll', () => { el._hqEnd = el.scrollHeight - el.scrollTop - el.clientHeight < 80; }, { passive: true });
     }
-    if (el._hqEnd) { el.scrollTop = el.scrollHeight; el._hqEnd = true; }
+    if (force || el._hqEnd) { el.scrollTop = el.scrollHeight; el._hqEnd = true; }
+    scrolldown.watch(el); // the arrow back to the newest line, while he's scrolled up
+    scrolldown.sync();
   })));
 }
+// A call's chat he opens or comes back to shows the newest line (3 December 2026), like the chats do.
+export const enter = { call: () => scrollLogs(true), transcript: () => scrollLogs(true) };
 // The typing box grows line by line up to about six lines, then scrolls inside. A phone (a touch
 // screen) gets a new line on Enter and sends with Send; a computer sends on Enter, Shift+Enter is a new line.
 const BOX_MAX = 150;
