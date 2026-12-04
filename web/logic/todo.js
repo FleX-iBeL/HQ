@@ -324,7 +324,12 @@ function realVals(st, ctx, D) {
   }));
   const todoFilters = canFilter ? [['all', 'All', openOf(l)], ['planned', 'Planned', nPl], ['open', 'Not planned', all.length - nPl], ['untimed', 'Not timed yet', untimedAll.length]].map((f) => {
     const on = show === f[0];
-    return Object.assign({ name: f[1] + ' ' + f[2], on: on ? 'true' : 'false', pick: () => { try { localStorage.setItem(FILTER_KEY, f[0]); } catch (e) { /* only for now */ } app.setState({ todoFilter: f[0] }); } }, chip(on));
+    return Object.assign({ name: f[1] + ' ' + f[2], on: on ? 'true' : 'false', pick: (ev) => {
+      try { localStorage.setItem(FILTER_KEY, f[0]); } catch (e) { /* only for now */ }
+      // the row of filters scrolls sideways on a narrow screen: the one he picked comes fully into view
+      try { ev.target.closest('button').scrollIntoView({ inline: 'nearest', block: 'nearest', behavior: 'smooth' }); } catch (e) { /* stays where it is */ }
+      app.setState({ todoFilter: f[0] });
+    } }, chip(on));
   }) : [];
   let listNote = '';
   if (!d) listNote = loading ? 'Getting your list…' : 'Your list didn’t load. Go back and try again.';

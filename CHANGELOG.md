@@ -4,6 +4,8 @@ What was added and changed in each version of HQ, newest first. The small grey v
 
 ## Coming next
 
+- The row of filters on a to-do list (All, Planned, Not planned, Not timed yet) scrolls sideways on a phone. Before, the last one was cut off at the edge of the screen and its count couldn't be read. The one you tap slides fully into view.
+
 ## 1.4.0 · 3 December 2026
 
 - A six-week game can be closed before its last day. It becomes a past game from that day: your agents stop bringing it up and texting about it, and everything you played, the notes and the looks back are kept. Done in a chat on the computer, not on a call.
