@@ -4,6 +4,8 @@ What was added and changed in each version of HQ, newest first. The small grey v
 
 ## Coming next
 
+## 1.4.1 · 6 December 2026
+
 - On a Mac, the call's buttons stay in view. Before, the whole call screen grew with what was said, so Mute, Hang up, Add someone and the text box dropped out of sight on a long call. Now what was said scrolls in its own box, it follows the newest line, and the arrow back to the newest line shows there too. In a low window the circle gets smaller so the buttons still fit. In Desk and Spotlight.
 - The row of filters on a to-do list (All, Planned, Not planned, Not timed yet) scrolls sideways on a phone. Before, the last one was cut off at the edge of the screen and its count couldn't be read. The one you tap slides fully into view.
 
