@@ -5,6 +5,17 @@ import subprocess
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+
+# The Mac call screen fits the window (6 December 2026): the chat of the call scrolls in its own box, so the call's
+# buttons and the text box stay in view and the arrow has a box that really scrolls.
+for design in ("desk", "spotlight"):
+    page = (HERE.parent / "web" / "templates" / "mac" / design / "call.html").read_text()
+    fit = page.split("data-hq-call-fit", 1)[1].split(">", 1)[0]
+    for need in ("flex-shrink: 1", "min-height: 0", "grid-template-rows: minmax(0, 1fr)"):
+        assert need in fit, f"the Mac {design} call screen no longer fits the window: {need} is gone"
+    assert 'class="callorb"' in page, f"the Mac {design} call circle lost the class that shrinks it in a low window"
+assert ".callorb" in (HERE.parent / "web" / "css" / "mac.css").read_text()
+print("ok   the Mac call screen fits the window, in Desk and Spotlight")
 node = shutil.which("node")
 if not node:
     print("ok   node isn't here, so the page's logic wasn't run\n\nAll passed.")

@@ -33,3 +33,7 @@ a:hover{color:var(--hq-ink)}
 .barwrap{position:relative;display:block}
 .barwrap>.bar{display:block}
 .barmark{position:absolute;top:-4px;width:2px;height:14px;margin-left:-1px;border-radius:1px;background:var(--hq-ink);box-shadow:0 0 0 1px var(--hq-card);pointer-events:none}
+
+/* The call screen fits the window: the chat scrolls in its own box, and in a low window the circle gets smaller so the call's buttons stay in view. */
+@media (max-height: 780px){.callorb{width:150px!important;height:150px!important;border-radius:75px!important;font-size:54px!important}}
+@media (max-height: 660px){.callorb{width:96px!important;height:96px!important;border-radius:48px!important;font-size:36px!important}.callhint{display:none}}
