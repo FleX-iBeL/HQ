@@ -80,7 +80,7 @@ PY = sys.executable or "/usr/bin/python3"
 # chat's own edits to the files only the main writes (handover.py edit, see ONE_WRITER).
 WRITES = {"jobs": {"mail-on", "mail-off", "mail-fast", "mail-hourly"},  # the mail check's switch on the queue section
           "todo": {"add", "done", "letgo", "move", "tick", "untick", "order", "rename", "undo", "plan", "unplan", "repeat", "time",
-                   "under", "open"},
+                   "under", "open", "notes", "deadline", "type", "for"},
           "pings": {"appt", "remind", "remind-every", "remind-stop", "cancel", "note", "note-clear", "watch", "unwatch", "out", "out-stop", "nudge", "nudge-done", "nudge-later", "call", "call-cancel", "answered"},
           "games": {"new", "spec", "tick", "count", "note", "diary", "week", "debrief", "close", "undo"},
           "lists": {"add", "set", "link", "unlink", "done", "open", "drop", "delete", "move", "under", "tick", "untick", "import-wish", "import-groceries", "undo"},  # the bucketlist, the wishlist, the groceries

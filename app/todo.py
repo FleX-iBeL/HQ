@@ -25,6 +25,10 @@ column the other list doesn't have goes into its Notes), and writes one line in 
     python3 app/todo.py unplan "ITEM"           the link taken off
     python3 app/todo.py repeat "ITEM" "RULE"     H245: it comes back by itself when it's ticked off (RULE: off to stop)
     python3 app/todo.py time "ITEM" "VALUE"     the time it takes (45, 45 min, 1.5h, 1h30, 2 hours; off takes it off)
+    python3 app/todo.py notes "ITEM" "TEXT"     added to its notes, what's there stays (--replace: in their place; off --replace: none)
+    python3 app/todo.py deadline "ITEM" "WHEN"  its deadline (a date as YYYY-MM-DD, or their words; off takes it off)
+    python3 app/todo.py type "ITEM" active|passive   picked by them, or what life throws at them (off takes it off)
+    python3 app/todo.py for "ITEM" "WHO"        who it's for (off takes it off)
     python3 app/todo.py plan "ITEM" --event ID --cal CAL --start ISO --end ISO [--title "…"] [--estimate | --own-time]
                                                 planned in an appointment just made for it alone (the connector's id);
                                                 --estimate: the appointment is its 30-minute estimate session;
@@ -78,6 +82,14 @@ The time an item takes: time ITEM VALUE writes "Time: 1 hour 30." in its Notes (
 with the item through a rename, a move, done, let go (kept after the why), a repeating item coming back, and undo. It's
 typed loosely (45, 45 min, 1.5h, 1h30, 2 hours) and kept in one plain form: under an hour "45 min", from an hour up
 "1 hour 30". time ITEM off takes it off. An open to-do item without one is marked not timed yet (untimed in read()).
+
+Changing an item after it was made (9 December 2026), in the user's words: "There is a notes section right under this
+item. So why can't you put it there?" and "everyone needs to have access to edits. Basic things within the app".
+notes ITEM TEXT adds to its notes (what's there stays, and so does what HQ keeps in the notes itself: the time, the
+repeat, what it sits under); --replace puts the text in the notes' place, off --replace empties them. deadline, type
+and for set that one thing, change it or take it off (off): in the list's own column, or where the list has none in
+the notes ("For: …."), as a moved row keeps it. A link is text in the notes. Only on an open to-do item: what's done,
+let go or ticked off under its main item is the record and isn't changed. Each gets its log line and undo.
 
 Sub-items (3 December 2026), in the user's words: "items can have sub-items with a lot of different fields. I want to
 have the same with our to-do list", "A main item can only be ticked off once everything under it is done. Subitem does
@@ -1675,6 +1687,148 @@ def set_time(item: str, value: str, by: str = "", p: Path | None = None) -> dict
 
 
 
+# ---- an item's notes, its deadline, active or passive, and who it's for, changed after it was made ------------------
+# 9 December 2026, in the user's words: "There is a notes section right under this item. So why can't you put it
+# there?" and "everyone needs to have access to edits. Basic things within the app". Until then these were only set
+# when an item was made (add --notes …). Each is one change to the item's own row, with its log line and undo, on an
+# open to-do item only: what's done or let go is the record and stays as it is.
+
+_FIELD_MARKS = {"for": re.compile(r"(?<![\w])For: (.+?)\.(?=\s|$)"),
+                "type": re.compile(r"(?<![\w])Type: (.+?)\.(?=\s|$)"),
+                "deadline": re.compile(r"(?<![\w])Deadline: (.+?)\.(?=\s|$)")}
+_OWN_MARK = re.compile(r"(?<![\w])(Time|Repeats|Under|Ticked off|Renamed from): ")  # what HQ keeps in the notes itself
+_OFF = ("", "off", "no", "none", "clear", "remove")
+
+
+def _editable(lst: dict, it: dict) -> None:
+    if lst["kind"] not in _TIME_KINDS:
+        raise ValueError(f"{it['title']} is on {_list_label(lst)}: only an open to-do item can be changed.")
+    if it["ticked"]:
+        raise ValueError(f"{it['title']} is ticked off: open it again first (open ITEM), then change it.")
+
+
+def _has_column(lst: dict, name: str) -> bool:
+    return any(i and any(c.lower() == w or c.lower().startswith(w + " ") or c.lower().startswith(w + "(")
+                         for w in _FIELDS[name]) for i, c in enumerate(lst["columns"]))
+
+
+def _own_marks(lst: dict, it: dict, cell: str) -> tuple[list[str], str]:
+    """The notes cell as what HQ keeps there itself (the time, the repeat, what it sits under, a field the list has no
+    column for) and the rest: the notes as they were written."""
+    marks, rest = [], cell
+    pats = [_TIME, _REPEATS, _TICKED, _RENAMED] + [m for n, m in _FIELD_MARKS.items() if not _has_column(lst, n)]
+    for pat in pats:
+        for m in pat.finditer(rest):
+            marks.append(m.group(0))
+        rest = pat.sub("", rest)
+    if it["up"] is not None and f"Under: {it['up']['title']}." in rest:
+        marks.append(f"Under: {it['up']['title']}.")
+        rest = rest.replace(f"Under: {it['up']['title']}.", "")
+    return marks, _tidy(rest)
+
+
+def _short(text: str, n: int = 80) -> str:
+    return text if len(text) <= n else text[:n - 1].rstrip() + "…"
+
+
+def set_notes(item: str, text: str, replace: bool = False, by: str = "", p: Path | None = None) -> dict:
+    """Add to an item's notes (what's there stays), or with replace put new notes in their place ("off": none). What HQ
+    keeps in the notes itself (the time, the repeat, what it sits under) stays either way."""
+    p = p or path()
+    text = _tidy((text or "").replace("\n", " "))
+    off = text.lower() in _OFF
+    if off and not replace:
+        raise ValueError("What goes in its notes? (To empty them: notes ITEM off --replace.)")
+    m = None if off else _OWN_MARK.search(text)
+    if m:
+        how = {"Time": "time ITEM VALUE", "Repeats": "repeat ITEM RULE", "Under": "under ITEM PARENT",
+               "Ticked off": "done ITEM", "Renamed from": "rename ITEM NEW"}[m.group(1)]
+        raise ValueError(f"\"{m.group(1)}: \" in the notes is how the list keeps that itself: use {how} for it, "
+                         f"or say it in other words.")
+    with _lock:
+        before = p.read_text(encoding="utf8")
+        doc = parse(before)
+        lst, it = find_item(doc, item)
+        _editable(lst, it)
+        cells = list(it["cells"]) + [""] * (len(lst["columns"]) - len(it["cells"]))
+        k = _note_at(lst)
+        marks, had = _own_marks(lst, it, cells[k])
+        if replace:
+            if had == ("" if off else text):
+                said = f"{it['title']} has no notes." if off else f"{it['title']}: its notes already say that."
+                return {"ok": True, "said": said, "id": it["id"], "list": lst["key"]}
+            front = [x for x in marks if x.startswith(("Time: ", "Repeats: "))]
+            back = [x for x in marks if x not in front]
+            cells[k] = _tidy(" ".join(front + ([] if off else [text]) + back))
+            what = "notes emptied" if off else f"notes replaced: \"{_short(text)}\""
+            said = f"{it['title']}: its notes are empty now." if off else f"{it['title']}: its notes are replaced."
+        else:
+            if text in had:
+                return {"ok": True, "said": f"{it['title']}: that's already in its notes.", "id": it["id"],
+                        "list": lst["key"]}
+            cells[k] = _tidy(f"{cells[k]} {text}")
+            what = f"added to its notes: \"{_short(text)}\""
+            said = f"{it['title']}: added to its notes."
+        lines = list(doc["lines"])
+        lines[it["line"]] = _row_line(cells)
+        stamp = _now().strftime("%Y-%m-%d %H:%M")
+        lines = _insert_log(lines, f"- {stamp}: {it['title']}: {what} ({_list_label(lst)}){_by(by)}.")
+        _write(p, before, lines, f"{it['title']}: {what}", by=by)
+    return {"ok": True, "said": said, "id": it["id"], "list": lst["key"]}
+
+
+def set_field(item: str, name: str, value: str, by: str = "", p: Path | None = None) -> dict:
+    """An item's deadline, its type (active or passive) or who it's for: set, changed, or taken off ("off"). In the
+    list's own column where it has one, else in the item's notes ("For: …."), as a moved row keeps it."""
+    if name not in _FIELD_MARKS:
+        raise ValueError("deadline, type or for")
+    p = p or path()
+    value = _tidy((value or "").replace("\n", " "))
+    off = value.lower() in _OFF
+    if name == "type" and not off:
+        value = value.lower()
+        if value not in ("active", "passive"):
+            raise ValueError("The type is active (picked by them) or passive (what life throws at them), or off.")
+    label = {"deadline": "Deadline", "type": "Type", "for": "For"}[name]
+    with _lock:
+        before = p.read_text(encoding="utf8")
+        doc = parse(before)
+        lst, it = find_item(doc, item)
+        _editable(lst, it)
+        cells = list(it["cells"]) + [""] * (len(lst["columns"]) - len(it["cells"]))
+        k = _note_at(lst)
+        mark = _FIELD_MARKS[name]
+        in_notes = mark.search(cells[k])
+        if _has_column(lst, name):
+            old = _field(it["row"], name) or (in_notes.group(1) if in_notes else "")
+            if in_notes:  # one place: the column
+                cells[k] = _tidy(mark.sub("", cells[k]))
+            _set_cell(lst, cells, name, "" if off else value)
+        else:
+            old = in_notes.group(1) if in_notes else ""
+            if not off:
+                value = value.rstrip(".").strip()
+                if ". " in value:
+                    raise ValueError(f"Without a full stop in it, please: on {_list_label(lst)} it's kept in the notes.")
+            note = _tidy(mark.sub("", cells[k]))
+            cells[k] = note if off else _tidy(f"{note} {label}: {value}.")
+        new = "" if off else value
+        if old == new and _row_line(cells) == _row_line(list(it["cells"]) + [""] * (len(lst["columns"]) - len(it["cells"]))):
+            none = {"deadline": "has no deadline", "type": "has no type", "for": "isn't for anyone in particular"}[name]
+            has = {"deadline": f"already has {new} as its deadline", "type": f"is already {new}",
+                   "for": f"is already for {new}"}[name]
+            return {"ok": True, "said": f"{it['title']} {has if new else none}.", "id": it["id"], "list": lst["key"]}
+        what = ({"deadline": f"deadline {new}", "type": f"{new} now", "for": f"for {new}"}[name] if new else
+                {"deadline": "no deadline any more", "type": "no type any more",
+                 "for": "not for anyone in particular any more"}[name])
+        lines = list(doc["lines"])
+        lines[it["line"]] = _row_line(cells)
+        stamp = _now().strftime("%Y-%m-%d %H:%M")
+        lines = _insert_log(lines, f"- {stamp}: {it['title']}: {what} ({_list_label(lst)}){_by(by)}.")
+        _write(p, before, lines, f"{it['title']}: {what}", by=by)
+    return {"ok": True, "said": f"{it['title']}: {what}.", "id": it["id"], "list": lst["key"]}
+
+
 def undo(by: str | None = None) -> dict:
     """The last change made through here by `by` (his taps are "in the app"), put back. F115: also when someone else
     changed the list since, elsewhere in it: only that change is taken out, theirs stays. Without `by`, the newest
@@ -2276,7 +2430,8 @@ def main(argv: list[str]) -> int:
     args = list(argv)
     # H203: on the backup HQ, a change to the list goes to the main one, which writes it (role.WRITES), like the queue.
     if args and args[0] in ("add", "done", "letgo", "move", "tick", "untick", "order", "rename", "undo", "plan",
-                             "unplan", "repeat", "time", "under", "open") and not os.environ.get("HQ_ROLE_HERE"):
+                             "unplan", "repeat", "time", "under", "open", "notes", "deadline", "type",
+                             "for") and not os.environ.get("HQ_ROLE_HERE"):
         sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "routine"))
         import role
         if role.is_backup():
@@ -2335,6 +2490,12 @@ def main(argv: list[str]) -> int:
             print(repeat(args[1], args[2], by=by)["said"])
         elif cmd == "time" and len(args) >= 3:
             print(set_time(args[1], " ".join(args[2:]), by=by)["said"])
+        elif cmd == "notes" and len([x for x in args if x != "--replace"]) >= 3:
+            rep = "--replace" in args
+            args = [x for x in args if x != "--replace"]
+            print(set_notes(args[1], " ".join(args[2:]), replace=rep, by=by)["said"])
+        elif cmd in ("deadline", "type", "for") and len(args) >= 3:
+            print(set_field(args[1], cmd, " ".join(args[2:]), by=by)["said"])
         else:
             print(__doc__.strip())
             return 2

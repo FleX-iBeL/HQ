@@ -4,6 +4,8 @@ What was added and changed in each version of HQ, newest first. The small grey v
 
 ## Coming next
 
+- Your agents can change a to-do item after it's made. On a call or in a chat you can ask them to add something to an item's notes (what's there stays), to replace or empty the notes when you say so, and to set, change or take off its deadline, whether it's active or passive, and who it's for. Before, those could only be given when the item was first added. Only open items: what's done, let go or ticked off stays as it is. Every change says who made it and can be undone.
+
 ## 1.4.1 · 6 December 2026
 
 - On a Mac, the call's buttons stay in view. Before, the whole call screen grew with what was said, so Mute, Hang up, Add someone and the text box dropped out of sight on a long call. Now what was said scrolls in its own box, it follows the newest line, and the arrow back to the newest line shows there too. In a low window the circle gets smaller so the buttons still fit. In Desk and Spotlight.
