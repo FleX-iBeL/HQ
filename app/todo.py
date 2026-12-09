@@ -90,6 +90,9 @@ repeat, what it sits under); --replace puts the text in the notes' place, off --
 and for set that one thing, change it or take it off (off): in the list's own column, or where the list has none in
 the notes ("For: …."), as a moved row keeps it. A link is text in the notes. Only on an open to-do item: what's done,
 let go or ticked off under its main item is the record and isn't changed. Each gets its log line and undo.
+Notes keep their line breaks (same day: "there is no formatting in this notes block. can you add that so it actually
+becomes readable?"): a new line in what's typed (a real one, or \\n) stays a new line, kept in the row as <br>, and the
+app draws the notes as it draws the chats: paragraphs, a list from lines that start with "- ", **bold**, links.
 
 Sub-items (3 December 2026), in the user's words: "items can have sub-items with a lot of different fields. I want to
 have the same with our to-do list", "A main item can only be ticked off once everything under it is done. Subitem does
@@ -260,6 +263,34 @@ OWN_TIME = " [own time]"  # the key of a main item's second link: the appointmen
 
 def _tidy(note: str) -> str:
     return re.sub(r"\s{2,}", " ", note or "").strip()
+
+
+# Line breaks in an item's notes (9 December 2026, in the user's words: "there is no formatting in this notes block.
+# can you add that so it actually becomes readable?"). A row is one line of the table, so a break is kept there as
+# <br>; everything that reads the list for a person or an agent gets it back as a real new line (read(), show). What's
+# typed may carry real new lines, a typed \n, or <br>. A list is lines that start with "- ", and **bold** stays as
+# typed: the app draws those the way it draws the chats.
+BR = "<br>"
+
+
+def _breaks(text: str) -> str:
+    """Typed notes as one table cell: every line tidied, at most one empty line in a row, the breaks as <br>."""
+    t = re.sub(r"<br\s*/?>", "\n", (text or "").replace("\r", "").replace("\\n", "\n"), flags=re.I)
+    out = []
+    for ln in t.split("\n"):
+        ln = re.sub(r"[ \t]+", " ", ln).rstrip()
+        if ln.strip() or (out and out[-1]):
+            out.append(ln if ln.strip() else "")
+    while out and not out[-1]:
+        out.pop()
+    if out:
+        out[0] = out[0].strip()
+    return BR.join(out)
+
+
+def _lines(cell: str) -> str:
+    """A notes cell as it's read: its breaks as real new lines."""
+    return (cell or "").replace(BR, "\n")
 
 
 def _tree(lst: dict) -> None:
@@ -597,12 +628,13 @@ def read(p: Path | None = None, hide_moved: bool = True) -> dict:
                           "sub_untimed": sum(1 for x in left if _is_untimed(lst, x)) if todo_list else 0,
                           "hold": _hold(lst, it, plans) if todo_list and left else "",
                           "deadline": _field(r, "deadline"), "status": _field(r, "status"),
-                          "calendar": _field(r, "calendar"), "added": _field(r, "added"), "notes": _field(r, "notes"),
+                          "calendar": _field(r, "calendar"), "added": _field(r, "added"),
+                          "notes": _lines(_field(r, "notes")), "note": _note_shown(lst, it),
                           "at": _field(r, "at"), "often": _field(r, "often"),
                           "repeats": repeats_of(r),
                           "minutes": time_of(r), "time": time_words(time_of(r)),
                           "untimed": _is_untimed(lst, it),
-                          "fields": [[c, v] for c, v in r.items() if v and c != lst["columns"][0]],
+                          "fields": [[c, _lines(v)] for c, v in r.items() if v and c != lst["columns"][0]],
                           "details": details_for(it["title"] + " " + " ".join(_RENAMED.findall(_field(r, "notes"))),
                                                  doc["details"]),
                           "planned": plans(it["title"]) if lst["kind"] not in ("done", "letgo", "grocoff") else None})
@@ -994,19 +1026,20 @@ def _add_under(parent: str, text: str, notes: str, deadline: str, type_: str, fo
 def add(lst_want: str, title: str, notes: str = "", deadline: str = "", type_: str = "", for_: str = "",
         by: str = "", p: Path | None = None, under: str = "") -> dict:
     p = p or path()
+    typed, notes = notes, _breaks(notes)  # on the to-do list the notes keep their line breaks (the lists get them as typed)
     if (under or "").strip():  # a sub-item: it goes on its main item's list, whatever list was said
         return _add_under(under, title, notes, deadline, type_, for_, by, p)
     doc0 = parse(p.read_text(encoding="utf8"))
     if _for_groceries(doc0, lst_want):  # the groceries live with the lists (lists.py); an old table moves first
         import lists as _lists
         _lists.settle()
-        r = _lists.add(title, lst="groceries", who=by, notes=notes)
+        r = _lists.add(title, lst="groceries", who=by, notes=typed)
         _lists_slot(by, r["said"])
         return {"ok": True, "said": r["said"], "list": "groceries"}
     if _for_wishlist(doc0, lst_want):  # the wishlist lives with the bucketlist (lists.py); an old table moves first
         import lists as _lists
         _lists.settle()
-        r = _lists.add(title, lst="wish", who=by, notes=notes)
+        r = _lists.add(title, lst="wish", who=by, notes=typed)
         return {"ok": True, "said": r["said"], "list": "wish"}
     dst = find_list(doc0, lst_want)
     many = split_items(title, dst["kind"])
@@ -1727,7 +1760,28 @@ def _own_marks(lst: dict, it: dict, cell: str) -> tuple[list[str], str]:
     return marks, _tidy(rest)
 
 
+def _note_shown(lst: dict, it: dict) -> str:
+    """An item's notes as the app shows them: without what has its own place on the screen (the time, what it sits
+    under, when it was ticked off, on an open item how it comes back), the breaks as new lines. Notes laid out over several lines stand on their own, and
+    whatever else HQ keeps in the notes (the repeat, an old name, who it's for) follows as a last line of its own."""
+    cell = _field(it["row"], "notes")
+    if not cell:
+        return ""
+    marks, free = _own_marks(lst, it, cell)
+    own_row = ("Time: ", "Under: ", "Ticked off: ") + (("Repeats: ",) if lst["kind"] in _TIME_KINDS else ())
+    if BR not in free:  # one line, as it always was
+        x = _TICKED.sub("", _TIME.sub("", cell, count=1))
+        if "Repeats: " in own_row:  # an open item shows how it comes back in a row of its own
+            x = _REPEATS.sub("", x)
+        if it["up"] is not None:
+            x = x.replace(f"Under: {it['up']['title']}.", "")
+        return _tidy(x)
+    rest = [m for m in marks if not m.startswith(own_row)]
+    return _lines(free) + ("\n\n" + " ".join(rest) if rest else "")
+
+
 def _short(text: str, n: int = 80) -> str:
+    text = _tidy(text.replace(BR, " "))
     return text if len(text) <= n else text[:n - 1].rstrip() + "…"
 
 
@@ -1735,7 +1789,7 @@ def set_notes(item: str, text: str, replace: bool = False, by: str = "", p: Path
     """Add to an item's notes (what's there stays), or with replace put new notes in their place ("off": none). What HQ
     keeps in the notes itself (the time, the repeat, what it sits under) stays either way."""
     p = p or path()
-    text = _tidy((text or "").replace("\n", " "))
+    text = _breaks(text)  # the line breaks stay: a list in the notes is a list in the app
     off = text.lower() in _OFF
     if off and not replace:
         raise ValueError("What goes in its notes? (To empty them: notes ITEM off --replace.)")
@@ -1766,7 +1820,12 @@ def set_notes(item: str, text: str, replace: bool = False, by: str = "", p: Path
             if text in had:
                 return {"ok": True, "said": f"{it['title']}: that's already in its notes.", "id": it["id"],
                         "list": lst["key"]}
-            cells[k] = _tidy(f"{cells[k]} {text}")
+            if BR in text or BR in had:  # laid out over lines: the new words start on their own, after an empty line
+                front = [x for x in marks if x.startswith(("Time: ", "Repeats: "))]
+                back = [x for x in marks if x not in front]
+                cells[k] = _tidy(" ".join(front + [BR.join(x for x in (had, "", text) if x or had)] + back))
+            else:
+                cells[k] = _tidy(f"{cells[k]} {text}")
             what = f"added to its notes: \"{_short(text)}\""
             said = f"{it['title']}: added to its notes."
         lines = list(doc["lines"])
@@ -2331,7 +2390,7 @@ def show(want: str, p: Path | None = None) -> str:
     out = [f"{it['title']} (on {lst['num']}. {lst['name']}" if lst.get("num") is not None else f"{it['title']} (on {lst['name']}"]
     out[0] += f"; id {it['id']})"
     for c, v in it.get("fields") or []:
-        out.append(f"- {c}: {v}")
+        out.append(f"- {c}: " + v.replace("\n", "\n    "))
     if it.get("repeats"):
         out.append(f"- repeats: {it['repeats']}")
     if it.get("under_title"):

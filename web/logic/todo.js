@@ -4,7 +4,7 @@
 // Conventions: see ../WIRING.md. vals(st, ctx, D): D is the demo module or the real data
 // (GET api/todo as the server gives it; changes go to POST api/todo with x-hq: todo).
 import * as demo from './demo/todo.js';
-import { holdRenders, rerenderAll } from '../engine.js';
+import { holdRenders, rerenderAll, rich } from '../engine.js';
 import { chip, flip, tick } from './util.js';
 import { load as loadLists } from './lists.js';
 
@@ -362,11 +362,19 @@ function realVals(st, ctx, D) {
   const iTicked = !!it && !!it.ticked;
   const iGro = !!il && (il.kind === 'groceries' || il.kind === 'grocoff');
   const item = it ? { box: il.name, title: it.title } : { box: '', title: '' };
-  // Its time has its own row, so it's left out of the notes shown here
+  // Its time has its own row, so it's left out of the notes shown here. The notes are drawn as the chats are (rich):
+  // paragraphs, a list from lines that start with "- ", bold, links. Notes over several lines get the row's full
+  // width under their label, from the left, and so do long ones; a short line stays beside it.
+  const noteOf = (f) => (typeof it.note === 'string' ? it.note
+    : f[1].replace(/(^|\s)Time: .+?\.(?=\s|$)/, '').replace(it.under_title ? 'Under: ' + it.under_title + '.' : '\u0000', '')
+      .replace(/(^|\s)Ticked off: \d{4}-\d\d-\d\d(?: \d\d:\d\d)?\./, '').replace(/[ \t]{2,}/g, ' ').trim());
   const fields = it ? (it.fields || []).filter((f) => !/^(for|deadline)$/i.test(f[0]))
-    .map((f) => ({ k: f[0], v: /^(notes|why)\b/i.test(f[0]) ? f[1].replace(/(^|\s)Time: .+?\.(?=\s|$)/, '').replace(it.under_title ? 'Under: ' + it.under_title + '.' : '\u0000', '')
-      .replace(/(^|\s)Ticked off: \d{4}-\d\d-\d\d(?: \d\d:\d\d)?\./, '').replace(/\s{2,}/g, ' ').trim() : f[1] }))
-    .filter((f) => f.v) : [];
+    .map((f) => {
+      if (!/^(notes|why)\b/i.test(f[0])) return { k: f[0], v: f[1], has: !!f[1], dir: 'row', ta: 'right', gap: '12px' };
+      const t = noteOf(f), tall = /\n/.test(t) || t.length > 80;  // long or laid out: under its label, from the left
+      return { k: f[0], v: rich(t), has: !!t, dir: tall ? 'column' : 'row', ta: tall ? 'left' : 'right', gap: tall ? '6px' : '12px' };
+    })
+    .filter((f) => f.has) : [];
   const details = it ? (it.details || []).map((t) => ({ t })) : [];
   const after = (r) => { if (r && r.id && r.id !== curId) setCur(r.id); };
   const rename = (e) => {

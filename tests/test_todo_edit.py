@@ -66,6 +66,40 @@ need("time ITEM" in refused(todo.set_notes, "Sleep early", "Time: 2 hours."),
      "what the list keeps in the notes itself is refused there, with the command for it")
 need("repeat ITEM" in refused(todo.set_notes, "Sleep early", "Repeats: daily."), "a repeat too")
 
+# ---- line breaks: a list in the notes stays a list, in the file one row ----
+todo.add("1", "Mornings", by="a test")
+todo.set_time("Mornings", "45", by="a test")
+todo.repeat("Mornings", "every week", by="a test")
+todo.set_notes("Mornings", "Ideas:\\n- Reading\n- **Yoga**, slow\n\n\n\nA link: https://example.com/x  ", by="a test")
+_, it = item("Mornings")
+row = next(l for l in F.read_text().splitlines() if l.startswith("| Mornings "))
+need("Ideas:<br>- Reading<br>- **Yoga**, slow<br><br>A link: https://example.com/x |" in row,
+     f"a real new line and a typed \\n both stay, as <br> in the one row; empty lines are at most one: {row}")
+need(it["note"] == "Ideas:\n- Reading\n- **Yoga**, slow\n\nA link: https://example.com/x",
+     f"the app gets the notes with their new lines, without the time and the repeat: {it['note']!r}")
+need(it["minutes"] == 45 and it["repeats"] == "every week" and it["notes"].startswith("Time: 45 min. Repeats: every week. Ideas:\n"),
+     "the time and the repeat still read as before")
+todo.set_notes("Mornings", "Later: piano", by="a test")
+_, it = item("Mornings")
+need(it["note"].endswith("https://example.com/x\n\nLater: piano") and it["minutes"] == 45 and it["repeats"] == "every week",
+     f"words added to laid-out notes start after an empty line: {it['note']!r}")
+todo.set_field("Mornings", "for", "Sam", by="a test")
+_, it = item("Mornings")
+need(it["note"].endswith("Later: piano\n\nFor: Sam."), f"what else HQ keeps in the notes follows on a last line of its own: {it['note']!r}")
+need("- Reading\n    - **Yoga**" in todo.show("Mornings"), "an agent reads the notes with their lines too")
+todo.set_notes("Mornings", "One line now.", replace=True, by="a test")
+_, it = item("Mornings")
+need(it["note"] == "One line now. For: Sam." and it["minutes"] == 45, f"back to one line, as before: {it['note']!r}")
+todo.add("1", "Made with a list", notes="Buy:\n- nails\n- glue", by="a test")
+_, it = item("Made with a list")
+need(it["note"] == "Buy:\n- nails\n- glue", "notes given when an item is made keep their lines too")
+_, old_one = item("Sleep early")
+need("\n" not in old_one["note"] and "Time:" not in old_one["note"], "notes on one line show as they always did")
+todo.done("Mornings", by="a test")
+need(todo.undo("a test")["ok"] and item("Mornings")[1]["minutes"] == 45, "done and back: the row survives its line breaks")
+todo.letgo("Mornings", "enough", by="a test")
+todo.letgo("Made with a list", "enough", by="a test")
+
 # ---- under another item: the notes change, it stays under its main item ----
 todo.add("2", "Bedroom curtains", by="a test")
 todo.add("-", "Measure the window", by="a test", under="Bedroom curtains")
@@ -157,11 +191,24 @@ for cmd in ('notes "Call the plumber" "More"', 'notes "Call the plumber" "New" -
          f"a call may run: {cmd.split()[0]}")
 need(pol.decide("Bash", {"command": f'python3 "{APP}/todo.py" wipe'}).verdict == policy.DENY, "an unknown command is still refused")
 
+need(pol.decide("Bash", {"command": f'python3 "{APP}/todo.py" notes "Call the plumber" "Ideas:\\n- one\\n- two" --by "Pepper, on a call"'}).verdict == policy.ALLOW,
+     "a note with typed new lines is let through")
+
 # ---- the agents are told ----
 import config  # noqa: E402
 
 need(all(w in config.TODO_RULE for w in ("notes ITEM", "--replace", "deadline ITEM", "type ITEM", "for ITEM")),
      "the to-do rule on calls and in the chats names the four commands")
+need("a new line is \\n" in config.TODO_RULE and "lay it out" in config.TODO_RULE, "and says how to lay notes out")
+
+# ---- the app draws the notes as it draws the chats ----
+from _kit import HQ  # noqa: E402
+
+js = (HQ / "web" / "logic" / "todo.js").read_text()
+need("rich(t)" in js and "it.note" in js, "the item screen draws the notes with the chats' formatter, from the notes as HQ gives them")
+for dev in ("mac", "phone"):
+    t = (HQ / "web" / "templates" / dev / "shared" / "todoItem.html").read_text()
+    need("flex-direction: {{ f.dir }}" in t and "text-align: {{ f.ta }}" in t, f"{dev}: laid-out notes get the row's width under their label")
 
 # ---- on the backup the main writes: the command is handed over as it was given ----
 got = []
