@@ -917,7 +917,7 @@ def log_move():
         f"; commit failed ({r.returncode}): {(r.stderr or r.stdout).strip()[:200]}"))
 
 
-PART_LINES = ("donna", "reminders", "weather", "calendar", "coaching")  # F116: the parts of Donna's minute, a line each
+PART_LINES = ("donna", "reminders", "weather", "calendar", "coaching", "signin")  # F116: the parts of Donna's minute, a line each
 
 
 def part_line(key, fn, name=None):
@@ -985,6 +985,16 @@ def direct_watch():
                 log(f"coaching: a check-in is due ({key})")
             return f"A check-in is due: {', '.join(due)}" if due else "Looked; none due"
         part_line("coaching", coaching_)
+
+        def signin_():  # a text a few days before this computer's Claude sign-in runs out, and the day before (signin.py)
+            import pings
+            import signin
+            w = signin.look(up=direct_line.up_today)
+            if w:
+                log(f"direct line: texting (signin, {w['step']} day(s) before)")
+                pings._spawn("signin", w["facts"])
+            return signin.says()
+        part_line("signin", signin_, "sign-in")
 
         def calendar_():  # his calendar, read only, every hour in the day, for the app's calendar
             import agenda

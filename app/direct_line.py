@@ -720,6 +720,7 @@ PLAIN = {
                     "You missed a call. {facts}"],
     "watch-end": ["Stopped watching that one. {facts}",
                   "I'm done keeping an eye on that. {facts}"],
+    "signin": ["Heads up: {facts}"],  # routine/signin.py: the facts carry the command, so the plain line keeps all of them
 }
 
 # What went down, said the way a person would (the plain lines never give technical details).
@@ -923,6 +924,12 @@ KINDS = {
     "watch-end": "Something he asked you to watch has stopped (the facts say what and why). One quick line that "
                  "you've stopped keeping an eye on it, and why in a few words (time's up and nothing came, or he "
                  "asked).",
+    "signin": "HQ's own sign-in to Claude on one of his computers runs out soon (the facts say where and when), and "
+              "nothing renews it by itself: he has to sign in again, or from that moment you and the other agents "
+              "can't answer him. A short, calm heads-up: when it runs out, that signing in again takes a minute, and "
+              "then the command from the facts on a line of its own at the end, exactly as it is, character for "
+              "character, nothing after it. Two short sentences before the command at most. No alarm, no technical "
+              "words besides the command.",
 }
 
 

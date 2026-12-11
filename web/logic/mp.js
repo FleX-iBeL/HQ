@@ -152,6 +152,7 @@ const ROUTINES = [
   ['data', 'Data changes'], ['record', 'The record of each item'], ['helpers', 'Helpers beside a call'],
   ['about', 'GitHub’s About'], ['donna', 'Donna’s watch'], ['reminders', 'Your reminders'], ['weather', 'Weather'],
   ['news', 'Your news'], ['calendar', 'Calendar read'], ['coaching', 'Coaching check-ins'],
+  ['signin', 'Claude sign-in'],
   ['temp', 'Laptop temperature'], ['battery', 'Laptop battery']
 ];
 // The lines always shown; the rest (and the heartbeats) only once they've written a line.

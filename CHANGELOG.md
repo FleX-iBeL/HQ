@@ -4,6 +4,7 @@ What was added and changed in each version of HQ, newest first. The small grey v
 
 ## Coming next
 
+- A warning before the Claude sign-in runs out. A sign-in with a Claude plan ends about four weeks after you made it, and from that moment your agents can't answer until you sign in again. Now your assistant texts you three days before and again the day before, with the one command to type, once you're up for the day. The status lines show when it runs out ("Claude sign-in"). A sign-in with no end date gives no text.
 - Notes on a to-do item can be laid out, and the app shows them that way: new lines, an empty line between parts, a list from lines that start with "- " (or 1. 2. 3.), **bold**, and links you can tap. Your agents write a list as a list instead of one block. Long notes and laid-out ones get the full width under their label, from the left; a short line stays beside it. On an open item the repeat no longer shows inside the notes as well, it has its own row.
 - Your agents can change a to-do item after it's made. On a call or in a chat you can ask them to add something to an item's notes (what's there stays), to replace or empty the notes when you say so, and to set, change or take off its deadline, whether it's active or passive, and who it's for. Before, those could only be given when the item was first added. Only open items: what's done, let go or ticked off stays as it is. Every change says who made it and can be undone.
 
